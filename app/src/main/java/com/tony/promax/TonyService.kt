@@ -118,6 +118,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private var quickFails = 0
     private var lastStartAt = 0L
     private var beepMuted = false
+    private var live: LiveClient? = null
+    private var liveActive = false
+    private var liveSpeaking = false
+    private var liveTurnFresh = true
+    private var liveOffUntil = 0L
+    private val liveUser = StringBuilder()
+    private val liveModel = StringBuilder()
     @Volatile private var online = true
     private var inCall = false
     private var phoneCb: Any? = null
@@ -181,6 +188,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun onCallState(state: Int) {
         if (destroyed) return
+        if (state != TelephonyManager.CALL_STATE_IDLE && liveActive) stopLive()
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> onCallRinging()
             TelephonyManager.CALL_STATE_OFFHOOK -> {
@@ -304,6 +312,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         destroyed = true
         stopMonitors()
+        stopLive()
         mainHandler.removeCallbacksAndMessages(null)
         muteBeep(false)
         try { recognizer?.cancel() } catch (e: Exception) { }
@@ -590,6 +599,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun onWake(t: String, m: MatchResult) {
         val rest = (t.substring(0, m.range.first) + " " + t.substring(m.range.last + 1)).trim()
+        if (canLive()) { startLive(rest); return }
         if (rest.length >= 3) ask(rest) else speakSimple("جی ڈاکٹر صاحب، حکم کریں")
     }
 
@@ -622,6 +632,166 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         curReply = r
         r.onText("[" + tag + "]\n" + (if (tag == "NONE") text else ""))
         r.finish()
+    }
+
+    // ---------- Gemini Live (WebSocket) ----------
+    private val LIVE_PROMPT =
+        "Your name is Tony Pro Max, a friendly personal voice assistant. You were created by Dr. Raqeeb Ali " +
+        "(ڈاکٹر رقیب علی). If asked who created you, say in Urdu: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ " +
+        "If asked where he lives, say in Urdu: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ " +
+        "Never say you were made by Claude, Anthropic, Google or Gemini. " +
+        "Always speak natural Urdu, very concise, 1 or 2 short sentences. " +
+        "Never make up personal facts; if you do not know something, say so. " +
+        "The user's speech may contain small recognition mistakes; understand the intended meaning. " +
+        "For device actions use the provided tools (torch_control, open_app, call_contact, get_time, " +
+        "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters."
+
+    private val liveSleep = Runnable {
+        if (liveActive) {
+            stopLive()
+            isAwake = false
+            processing = false
+            holdStatus = false
+            setStatus(stateText())
+            restartListening(600)
+        }
+    }
+
+    private fun canLive(): Boolean {
+        if (!online || liveActive || inCall) return false
+        if (System.currentTimeMillis() < liveOffUntil) return false
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        val k = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("api_key", "")?.trim().orEmpty()
+        return k.isNotEmpty()
+    }
+
+    private fun fnDecl(name: String, desc: String, props: JSONObject?, req: String?): JSONObject {
+        val f = JSONObject().put("name", name).put("description", desc)
+        if (props != null) {
+            val p = JSONObject().put("type", "OBJECT").put("properties", props)
+            if (req != null) p.put("required", JSONArray().put(req))
+            f.put("parameters", p)
+        }
+        return f
+    }
+
+    private fun liveTools(): JSONArray {
+        val str = { d: String -> JSONObject().put("type", "STRING").put("description", d) }
+        val decl = JSONArray()
+            .put(fnDecl("torch_control", "Turn the phone flashlight on or off",
+                JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
+            .put(fnDecl("open_app", "Open any installed app by its name",
+                JSONObject().put("name", str("App name in English letters")), "name"))
+            .put(fnDecl("call_contact", "Phone a contact by name or a phone number",
+                JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
+            .put(fnDecl("get_time", "Get the current time", null, null))
+            .put(fnDecl("open_settings", "Open a phone screen",
+                JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+        return JSONArray().put(JSONObject().put("functionDeclarations", decl))
+    }
+
+    private fun startLive(rest: String) {
+        beginTurn()
+        liveActive = true
+        liveSpeaking = false
+        liveTurnFresh = true
+        liveUser.setLength(0)
+        liveModel.setLength(0)
+        setStatus("لائیو آواز جڑ رہی ہے...")
+        val k = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("api_key", "")?.trim().orEmpty()
+        val first = if (rest.length >= 3) rest
+        else "Greet me with exactly these Urdu words and nothing else: جی ڈاکٹر صاحب، حکم کریں"
+        val c = LiveClient(k, LIVE_PROMPT, liveTools(), mainHandler, liveListener)
+        live = c
+        c.start(first)
+        mainHandler.postDelayed(liveSleep, 25000)
+    }
+
+    private fun stopLive() {
+        mainHandler.removeCallbacks(liveSleep)
+        liveActive = false
+        liveSpeaking = false
+        val c = live
+        live = null
+        try { c?.stop() } catch (e: Exception) { }
+    }
+
+    private fun runTool(name: String, a: JSONObject): String {
+        val r: String? = when (name) {
+            "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
+            "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
+            "call_contact" -> performAction("CALL", a.optString("name", ""))
+            "get_time" -> performAction("TIME", "")
+            "open_settings" -> {
+                val act = when (a.optString("page", "settings").lowercase(Locale.ROOT)) {
+                    "wifi" -> "OPEN_WIFI"
+                    "bluetooth" -> "OPEN_BLUETOOTH"
+                    "camera" -> "OPEN_CAMERA"
+                    else -> "OPEN_SETTINGS"
+                }
+                performAction(act, "")
+            }
+            else -> "نامعلوم کام"
+        }
+        return r ?: "done"
+    }
+
+    private val liveListener = object : LiveClient.Listener {
+        override fun onReady() {
+            if (liveActive) setStatus("ٹونی جاگ رہا ہے — اب بولیں")
+        }
+        override fun onUserText(t: String) {
+            if (!liveActive) return
+            mainHandler.removeCallbacks(liveSleep)
+            mainHandler.postDelayed(liveSleep, SLEEP_MS + 8000)
+            if (liveTurnFresh) {
+                liveTurnFresh = false
+                liveUser.setLength(0)
+                liveModel.setLength(0)
+            }
+            liveUser.append(t)
+            val c = DEVANAGARI.replace(liveUser.toString(), "").trim()
+            setStatus(if (c.isNotEmpty()) "آپ: $c" else "آپ کی بات سنی جا رہی ہے...")
+        }
+        override fun onModelText(t: String) {
+            if (!liveActive) return
+            liveModel.append(t)
+            val c = DEVANAGARI.replace(liveModel.toString(), "").trim()
+            if (c.isNotEmpty()) setStatus("ٹونی: $c")
+        }
+        override fun onSpeaking(s: Boolean) {
+            if (!liveActive) return
+            liveSpeaking = s
+            mainHandler.removeCallbacks(liveSleep)
+            if (!s) mainHandler.postDelayed(liveSleep, SLEEP_MS)
+        }
+        override fun onTurnComplete() {
+            liveTurnFresh = true
+            if (liveActive && !liveSpeaking) {
+                mainHandler.removeCallbacks(liveSleep)
+                mainHandler.postDelayed(liveSleep, SLEEP_MS)
+            }
+        }
+        override fun onToolCall(id: String, name: String, args: JSONObject) {
+            if (!liveActive) return
+            val res = try { runTool(name, args) } catch (e: Throwable) { "خرابی: " + (e.message ?: "") }
+            live?.sendToolResult(id, name, res)
+        }
+        override fun onClosed(established: Boolean, message: String) {
+            if (!liveActive) return
+            stopLive()
+            if (established) {
+                isAwake = false
+                processing = false
+                holdStatus = message.isNotBlank()
+                setStatus(if (message.isBlank()) stateText() else "لائیو سیشن بند ہوا — $message")
+                restartListening(800)
+            } else {
+                liveOffUntil = System.currentTimeMillis() + 60000
+                beginTurn()
+                failTurn("لائیو API خرابی:\n" + message + "\n(اگلا سوال عام جیمنی سے ہو گا)")
+            }
+        }
     }
 
     // ---------- باری کا کنٹرول ----------
