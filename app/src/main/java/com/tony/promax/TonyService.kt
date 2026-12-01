@@ -60,7 +60,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         private val ALLOWED_ACTIONS = setOf(
             "NONE", "TORCH_ON", "TORCH_OFF", "OPEN_WHATSAPP", "OPEN_YOUTUBE", "OPEN_TIKTOK",
             "OPEN_FACEBOOK", "OPEN_CAMERA", "OPEN_SETTINGS", "OPEN_WIFI", "OPEN_BLUETOOTH",
-            "TIME", "CALL", "OPEN_APP"
+            "TIME", "CALL", "OPEN_APP",
+            "DATE", "NOTE_ADD", "NOTE_READ", "WA_MSG", "YT_SEARCH",
+            "WIFI_ON", "WIFI_OFF", "BT_ON", "BT_OFF"
         )
         private val ALIASES = mapOf(
             "fb" to "facebook", "yt" to "youtube", "insta" to "instagram", "whatsup" to "whatsapp",
@@ -81,6 +83,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "[OPEN_YOUTUBE] [OPEN_TIKTOK] [OPEN_FACEBOOK] [OPEN_CAMERA] [OPEN_SETTINGS] [OPEN_WIFI] " +
             "[OPEN_BLUETOOTH] [TIME] for device commands. Use [OPEN_APP:Name] to open ANY other app, " +
             "where Name is the app name in English letters (for example [OPEN_APP:Chrome]). " +
+            "Also use [DATE] for today's date, [NOTE_ADD:text] to save a farm diary note (text in Urdu), " +
+            "[NOTE_READ] to read today's notes, [WA_MSG:ContactNameOrNumber|message text] to send a " +
+            "WhatsApp message, [YT_SEARCH:search words] to search YouTube, and [WIFI_ON] [WIFI_OFF] " +
+            "[BT_ON] [BT_OFF] for Wi-Fi and Bluetooth. " +
             "Use [CALL:Name] to phone someone, where " +
             "Name is the contact name in English letters. After the tag, on a new line, write the Urdu reply " +
             "using only Urdu/Arabic script (never Devanagari or Hindi script), plain text, no markdown, " +
@@ -118,6 +124,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private var quickFails = 0
     private var lastStartAt = 0L
     private var beepMuted = false
+    private val toolbox by lazy { TonyTools(this) }
     private var live: LiveClient? = null
     private var liveActive = false
     private var liveSpeaking = false
@@ -685,6 +692,19 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             .put(fnDecl("call_contact", "Phone a contact by name or a phone number",
                 JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
             .put(fnDecl("get_time", "Get the current time", null, null))
+            .put(fnDecl("get_date", "Get today's date", null, null))
+            .put(fnDecl("add_farm_note", "Save a note in the farmer diary",
+                JSONObject().put("text", str("The note text in Urdu")), "text"))
+            .put(fnDecl("read_farm_notes", "Read today's farmer diary notes", null, null))
+            .put(fnDecl("whatsapp_message", "Send a WhatsApp message",
+                JSONObject().put("to", str("Contact name in English letters or a phone number"))
+                    .put("message", str("Message text")), "to"))
+            .put(fnDecl("youtube_search", "Search YouTube",
+                JSONObject().put("query", str("Search words")), "query"))
+            .put(fnDecl("wifi_control", "Turn Wi-Fi on or off",
+                JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
+            .put(fnDecl("bluetooth_control", "Turn Bluetooth on or off",
+                JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
         return JSONArray().put(JSONObject().put("functionDeclarations", decl))
@@ -722,6 +742,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
             "call_contact" -> performAction("CALL", a.optString("name", ""))
             "get_time" -> performAction("TIME", "")
+            "get_date" -> performAction("DATE", "")
+            "add_farm_note" -> performAction("NOTE_ADD", a.optString("text", ""))
+            "read_farm_notes" -> performAction("NOTE_READ", "")
+            "whatsapp_message" -> performAction("WA_MSG", a.optString("to", "") + "|" + a.optString("message", ""))
+            "youtube_search" -> performAction("YT_SEARCH", a.optString("query", ""))
+            "wifi_control" -> performAction(if (a.optBoolean("on", true)) "WIFI_ON" else "WIFI_OFF", "")
+            "bluetooth_control" -> performAction(if (a.optBoolean("on", true)) "BT_ON" else "BT_OFF", "")
             "open_settings" -> {
                 val act = when (a.optString("page", "settings").lowercase(Locale.ROOT)) {
                     "wifi" -> "OPEN_WIFI"
@@ -1134,7 +1161,19 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "OPEN_WIFI" -> launch(Intent(Settings.ACTION_WIFI_SETTINGS), "وائی فائی سیٹنگز نہیں کھل سکیں")
             "OPEN_BLUETOOTH" -> launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "بلوٹوتھ سیٹنگز نہیں کھل سکیں")
             "OPEN_APP" -> openByName(target)
-            "TIME" -> timeReply()
+            "DATE" -> toolbox.dateText()
+            "NOTE_ADD" -> if (toolbox.addNote(target)) null else "نوٹ محفوظ نہیں ہو سکا"
+            "NOTE_READ" -> toolbox.readToday()
+            "WA_MSG" -> {
+                val parts = target.split("|", limit = 2)
+                toolbox.whatsApp(parts[0].trim(), if (parts.size > 1) parts[1].trim() else "")
+            }
+            "YT_SEARCH" -> toolbox.youtubeSearch(target)
+            "WIFI_ON" -> toolbox.setWifi(true)
+            "WIFI_OFF" -> toolbox.setWifi(false)
+            "BT_ON" -> toolbox.setBluetooth(true)
+            "BT_OFF" -> toolbox.setBluetooth(false)
+            "TIME" -> toolbox.timeText()
             "CALL" -> makeCall(target)
             else -> null
         }
