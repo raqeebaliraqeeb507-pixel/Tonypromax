@@ -1150,9 +1150,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     // ---------- ایکشنز (null کا مطلب کامیاب) ----------
     private fun performAction(action: String, target: String): String? {
         return when (action) {
-            "MAPS", "NAVIGATE" -> return toolbox.openMaps(target)
-        }
-        when (action) {
+        "MAPS", "NAVIGATE" -> toolbox.openMaps(target)
             "TORCH_ON" -> if (setTorch(true)) null else "ٹارچ آن نہیں ہو سکی"
             "TORCH_OFF" -> if (setTorch(false)) null else "ٹارچ بند نہیں ہو سکی"
             "OPEN_WHATSAPP" -> openApp(listOf("com.whatsapp", "com.whatsapp.w4b"), "whatsapp", "https://wa.me/", "واٹس ایپ نہیں کھل سکا")
