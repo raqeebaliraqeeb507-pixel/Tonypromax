@@ -1217,7 +1217,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             } else {
                 TonyScreenService.isWatching = true
                 val scr = TonyScreenService.readScreenText()
-                if (scr.isNotEmpty()) "LIVE SCREEN CONTENT (Read this out to $uName right now): " + scr.take(1200) else "اسکرین آن ہے لیکن ابھی اسکرین پر کوئی تحریر نظر نہیں آ رہی"
+                if (scr.isNotEmpty()) "LIVE SCREEN CONTENT (Read this out to the user right now): " + scr.take(1200) else "اسکرین آن ہے لیکن ابھی اسکرین پر کوئی تحریر نظر نہیں آ رہی"
             }
         }
         "SCREEN_OFF" -> {
