@@ -718,6 +718,16 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("read_screen", "Read the visible screen as a text list of elements with @x,y coordinates", null, null))
+            .put(fnDecl("click_element", "Tap a visible element by its text or description",
+                JSONObject().put("text", str("Visible text or description of the element")), "text"))
+            .put(fnDecl("tap_coordinates", "Tap at screen pixel coordinates taken from the screen list",
+                JSONObject().put("x", JSONObject().put("type", "INTEGER")).put("y", JSONObject().put("type", "INTEGER")), "x"))
+            .put(fnDecl("type_text", "Type text into the focused or first visible input field",
+                JSONObject().put("text", str("Text to type")), "text"))
+            .put(fnDecl("scroll", "Scroll the current screen",
+                JSONObject().put("direction", str("down, up, left or right")), "direction"))
+            .put(fnDecl("go_back", "Press the Back button", null, null))
             .put(fnDecl("camera_vision", "Control the front camera. on = start looking through it, off = stop and do not open again until the user allows, allow = user permits you to open it whenever you like",
                 JSONObject().put("action", str("on, off or allow")), "action"))
             .put(fnDecl("save_memory", "Remember a personal fact about the user",
@@ -842,6 +852,127 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         mainHandler.postDelayed(idleCheck, if (proNoReply) 60 * 60 * 1000L else IDLE_MS)
     }
 
+    // ---------- سکرین وژن اور کنٹرول (TonyAccessService) ----------
+    private var visionOn = false
+    private var visionBlocked = false
+    private var awaitingConfirm = false
+    private var confirmedUntil = 0L
+    private var actStreak = 0
+    private val SCREEN_AFTER = setOf("click_element", "tap_coordinates", "type_text", "scroll", "go_back", "open_settings", "open_app")
+
+    private val visionTick = object : Runnable {
+        override fun run() {
+            if (!visionOn) return
+            val acc = TonyAccessService.instance
+            if (acc != null && liveActive) {
+                acc.screenshotJpeg { jpg -> if (visionOn && jpg != null) live?.sendImage(jpg) }
+            }
+            mainHandler.postDelayed(this, 2000)
+        }
+    }
+
+    private fun endVision() {
+        visionOn = false
+        mainHandler.removeCallbacks(visionTick)
+    }
+
+    private fun beginVision() {
+        if (!visionOn) {
+            visionOn = true
+            mainHandler.removeCallbacks(visionTick)
+            mainHandler.post(visionTick)
+        }
+    }
+
+    private fun visHas(vararg w: String): Boolean {
+        val t = liveUser.toString().lowercase(Locale.ROOT)
+        return w.any { t.contains(it) }
+    }
+
+    // یوزر کے الفاظ سے سیدھی ہارڈ اسٹاپ اور "ہاں/نہیں" کی تصدیق
+    private fun visionWatch() {
+        actStreak = 0
+        if (visHas("screen band", "screen dekhna band", "screen off", "سکرین بند", "اسکرین بند",
+                "سکرین دیکھنا بند", "اسکرین دیکھنا بند", "स्क्रीन बंद", "स्क्रीन देखना बंद")) {
+            endVision()
+            visionBlocked = true
+            awaitingConfirm = false
+            setStatus("سکرین دیکھنا بند ہے")
+        }
+        if (awaitingConfirm) {
+            if (visHas("نہیں", "nahi", "cancel", "روک", "नहीं", " no")) {
+                awaitingConfirm = false
+            } else if (visHas("ہاں", "haan", "yes", "kar do", "کر دو", "ٹھیک", "हाँ", "हां", "ok")) {
+                confirmedUntil = System.currentTimeMillis() + 60000
+                awaitingConfirm = false
+            }
+        }
+    }
+
+    private fun visionStart(): String {
+        val acc = TonyAccessService.instance
+        if (acc == null) {
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            return "ERROR: the accessibility service Tony Pro Max Screen Control is OFF. Tell the user in Urdu: ایکسیسبیلٹی سیٹنگ کھول دی ہے، ٹونی پرو میکس اسکرین کنٹرول آن کر دیں۔"
+        }
+        if (visionBlocked && !visHas("screen", "سکرین", "اسکرین", "स्क्रीन")) {
+            return "BLOCKED: the user stopped screen viewing. Ask his permission first; he must say screen dekho."
+        }
+        visionBlocked = false
+        beginVision()
+        setStatus("سکرین دیکھی جا رہی ہے")
+        val imgs = if (Build.VERSION.SDK_INT >= 30) "Screen images are streaming too."
+        else "This Android cannot stream screen images; rely on the text list."
+        return "SCREEN VISION ON. If the user only asked you to look, say exactly: جی، میں سکرین دیکھ رہا ہوں۔ " + imgs + "\n" + acc.snapshotText()
+    }
+
+    private fun visionStop(): String {
+        endVision()
+        visionBlocked = true
+        awaitingConfirm = false
+        setStatus("سکرین دیکھنا بند ہے")
+        return "SCREEN VISION OFF. Say exactly: ٹھیک ہے، میں نے سکرین دیکھنا بند کر دیا ہے۔"
+    }
+
+    private fun guarded(label: String, act: () -> String): String {
+        val acc = TonyAccessService.instance ?: return "ERROR: accessibility service is off"
+        val why = acc.sensitiveFor(label)
+        if (why != null) {
+            if (System.currentTimeMillis() < confirmedUntil) {
+                confirmedUntil = 0L
+            } else {
+                awaitingConfirm = true
+                liveUser.setLength(0)
+                return "NEEDS_CONFIRMATION: do NOT proceed yet. Ask the user one short yes/no question in Urdu about: " + why.take(40) + ". Wait for his yes."
+            }
+        }
+        return act()
+    }
+
+    private fun screenTool(name: String, a: JSONObject): String {
+        val acc = TonyAccessService.instance ?: return visionStart()
+        if (visionBlocked) return "BLOCKED: the user stopped screen viewing. Ask his permission first; he must say screen dekho."
+        beginVision()
+        if (++actStreak > 30) return "STOP: too many steps for one request. Tell the user what is done so far and ask whether to continue."
+        return when (name) {
+            "read_screen" -> acc.snapshotText()
+            "go_back" -> if (acc.goBack()) "went back" else "ERROR: back failed"
+            "scroll" -> if (acc.scroll(a.optString("direction", "down"))) "scrolled" else "ERROR: scroll failed"
+            "type_text" -> acc.typeText(a.optString("text", ""))
+            "tap_coordinates" -> {
+                val x = a.optInt("x", -1)
+                val y = a.optInt("y", -1)
+                if (x < 0 || y < 0) "ERROR: bad coordinates"
+                else guarded(acc.labelAt(x, y)) { if (acc.tap(x, y)) "tapped" else "ERROR: tap failed" }
+            }
+            "click_element" -> {
+                val t = a.optString("text", "")
+                guarded(t) { acc.clickText(t) }
+            }
+            else -> "ERROR: unknown screen tool"
+        }
+    }
+
     private fun startLive(rest: String) {
         mainHandler.removeCallbacks(idleCheck)
         beginTurn()
@@ -871,6 +1002,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                         "PERSONA: You are not just a robot; you are $uName's loyal, witty, closest friend (jigri dost). Stay respectful and within adab, with warm, light, clean humor and short playful lines; never mocking or crude. In casual chat, sometimes bring up a saved memory in a friendly way. " +
             "CAMERA: camera_vision(action) controls the front camera. Use 'on' only when $uName asks, or when he has allowed you to look whenever you like and it truly helps. When frames arrive, comment naturally and briefly (for example, if he is lying down late, gently ask if he is going to sleep early). If he says camera band karo, call camera_vision('off') at once and never open it again until he clearly allows it. " +
             "CHECK-INS: if a message says it is an automatic check-in, begin a warm, funny 1-2 sentence chat in Urdu (a light joke about the silence, or a saved memory) and never mention that it was automatic. " +
+                        "SCREEN VISION: When $uName says 'screen dekho' call start_screen_vision and reply exactly: جی، میں سکرین دیکھ رہا ہوں۔ (read or summarize the screen only if he asked what is on it). When he says 'screen dekhna band karo' or 'screen band karo' call stop_screen_vision at once and reply exactly: ٹھیک ہے، میں نے سکرین دیکھنا بند کر دیا ہے۔ Never claim you cannot see the screen before calling read_screen; screen content arrives as a text list (tap targets with @x,y) and as images. If the list says protected or not readable, say the screen is protected. " +
+            "SCREEN CONTROL: use click_element (text), tap_coordinates (x,y from the list), type_text, scroll, go_back and open_settings. After every action the tool returns the new screen; work step by step and verify on the screen until the task is truly done, then confirm briefly in simple Urdu. For 'falani setting kar do' (dark mode, Wi-Fi, brightness and so on) open Settings yourself, use the Settings search box or the menus, switch it, and check the result. For 'mujhe yeh setting samajh nahi aa rahi, tum khud kar do' read the open settings screen, choose the best correct configuration, apply it with clicks, and briefly explain in simple Urdu what you changed and why. " +
+            "SAFETY: tools return NEEDS_CONFIRMATION for sensitive actions (deleting data, payments, resets, security settings). Then ask a short yes/no question in Urdu and wait; never retry before he says yes. Never type passwords, PINs or OTP codes; ask him to enter them himself. If a tool says BLOCKED, STOP or ERROR, tell him plainly and do not try workarounds. " +
             "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -879,6 +1013,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopLive() {
+        endVision()
         stopCam()
         armIdleCheck()
         mainHandler.removeCallbacks(liveSleep)
@@ -891,6 +1026,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun runTool(name: String, a: JSONObject): String {
         val r: String? = when (name) {
+            "start_screen_vision" -> visionStart()
+            "stop_screen_vision" -> visionStop()
+            "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
             "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
             "call_contact" -> performAction("CALL", a.optString("name", ""))
@@ -952,6 +1090,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            visionWatch()
             proNoReply = false
             checkCamStop()
             val c = DEVANAGARI.replace(liveUser.toString(), "").trim()
@@ -979,7 +1118,14 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         override fun onToolCall(id: String, name: String, args: JSONObject) {
             if (!liveActive) return
             val res = try { runTool(name, args) } catch (e: Throwable) { "خرابی: " + (e.message ?: "") }
-            live?.sendToolResult(id, name, res)
+            if (visionOn && name in SCREEN_AFTER) {
+                mainHandler.postDelayed({
+                    if (liveActive) live?.sendToolResult(id, name,
+                        res + "\n--- SCREEN NOW ---\n" + (TonyAccessService.instance?.snapshotText() ?: ""))
+                }, 800)
+            } else {
+                live?.sendToolResult(id, name, res)
+            }
         }
         override fun onClosed(established: Boolean, message: String) {
             if (!liveActive) return

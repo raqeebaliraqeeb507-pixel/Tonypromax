@@ -64,5 +64,17 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config" />
         </service>
-    </application>
+        <service
+        android:name="com.tony.promax.TonyAccessService"
+        android:exported="true"
+        android:label="Tony Pro Max Screen Control"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <intent-filter>
+            <action android:name="android.accessibilityservice.AccessibilityService"/>
+        </intent-filter>
+        <meta-data
+            android:name="android.accessibilityservice"
+            android:resource="@xml/tony_access_config"/>
+    </service>
+</application>
 </manifest>
