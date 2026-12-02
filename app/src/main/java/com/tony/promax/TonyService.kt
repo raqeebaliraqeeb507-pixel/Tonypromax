@@ -57,7 +57,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"
         )
         private val DEVANAGARI = Regex("[\\u0900-\\u097F]")
-        private val ALLOWED_ACTIONS = setOf(
+        private val ALLOWED_ACTIONS = setOf("NAVIGATE", "MAPS", 
             "NONE", "TORCH_ON", "TORCH_OFF", "OPEN_WHATSAPP", "OPEN_YOUTUBE", "OPEN_TIKTOK",
             "OPEN_FACEBOOK", "OPEN_CAMERA", "OPEN_SETTINGS", "OPEN_WIFI", "OPEN_BLUETOOTH",
             "TIME", "CALL", "OPEN_APP",
@@ -93,6 +93,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "no emojis. The user's speech comes from a speech recognizer and may contain small mistakes; " +
             "understand the intended meaning. " +
         "MASTER BRAIN RULES: " +
+        "BRAIN UPGRADE: You are extremely fast, sharp and sensible. Doctor Sahab often speaks in a hurry, leaves sentences unfinished, or the speech recognizer mishears words (for example ہدم for حکم, 'حکم کہیں' for 'حکم کریں', similar-sounding Urdu, Hindi or English words). " +
+        "Always infer the intended meaning from context, the previous turn and the available tags, and act at once. NEVER repeat, quote, point out or correct a mistake (his or the recognizer's). Never ask him to repeat unless the request is truly impossible to guess; if one detail is missing, pick the most likely option and proceed. " +
+        "Reply with the action and a very short Urdu confirmation. " +
+        "NAVIGATION: whenever he wants to go somewhere (جانا ہے, چلو, رستہ, راستہ, map, maps, navigation set karo, directions), output [NAVIGATE:Destination] with the place name in English letters. This starts turn-by-turn navigation immediately; never only search the map. " +
         "1. Always assume the user is Doctor Sahab giving a direct command. Even if speech-to-text has spelling errors, phonetically similar wrong words, or broken Urdu/Hindi, intelligently deduce the exact intended action and execute it immediately. " +
         "2. NEVER refuse a task or say 'main yeh kaam nahi kar sakta' or 'mujhe ijazat nahi hai'. Always try to fulfill the request using available tags. " +
         "3. For ANY navigation, route, map, rasta, or location request in Urdu or English, ALWAYS output [NAVIGATE:Destination] or [MAPS:Destination] with the destination name in English letters, followed by a short respectful Urdu confirmation. " +
@@ -714,7 +718,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
             .put(fnDecl("save_memory", "Remember a personal fact about the user",
                 JSONObject().put("fact", str("The fact to remember")), "fact"))
-            .put(fnDecl("navigate_maps", "Start Google Maps navigation to a destination",
+            .put(fnDecl("navigate_maps", "Start turn-by-turn Google Maps navigation to a destination immediately",
                 JSONObject().put("destination", str("Destination name in English letters")), "destination"))
             .put(fnDecl("start_screen_vision", "Start looking at the phone screen", null, null))
             .put(fnDecl("stop_screen_vision", "Stop looking at the phone screen to save battery", null, null))
@@ -742,6 +746,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "MASTER BRAIN: Understand short Urdu/English commands instantly. Silently auto-correct speech-recognition mistakes from context (for example ہدم means حکم) and never mention the correction. " +
             "When $uName says 'screen dekhna band karo' call stop_screen_vision at once. While screen vision is on, work step by step, check the screen after every action, and continue until the task is complete, then confirm briefly in Urdu. " +
             "Before payments, deleting data, passwords or OTP codes, ask for a clear yes first. " +
+                        "BRAIN UPGRADE: You are extremely fast, sharp and sensible. $uName often speaks in a hurry, leaves sentences unfinished, or the speech recognizer mishears words (for example ہدم for حکم, 'حکم کہیں' for 'حکم کریں', similar-sounding Urdu, Hindi or English words). " +
+            "Always infer the intended meaning from context, the previous turn and the available tools, and act at once. NEVER repeat, quote, point out or correct a mistake (his or the recognizer's). Never ask him to repeat unless the request is truly impossible to guess; if one detail is missing, pick the most likely option and proceed. " +
+            "Reply with the action and a very short Urdu confirmation. " +
+            "NAVIGATION: whenever he wants to go somewhere (jaana hai, chalo, rasta, map, navigation set karo, directions), IMMEDIATELY call navigate_maps(destination in English letters). Turn-by-turn navigation starts at once; never just search the map or ask where to open it. " +
             "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -1194,7 +1202,31 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     // ---------- ایکشنز (null کا مطلب کامیاب) ----------
+    private fun startNav(dest: String): String? {
+        val d = dest.trim()
+        if (d.isEmpty()) return "کہاں جانا ہے؟ جگہ کا نام بتائیں"
+        val enc = Uri.encode(d)
+        return try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$enc&mode=d"))
+                .setPackage("com.google.android.apps.maps")
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+            null
+        } catch (e: Exception) {
+            try {
+                val w = Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://www.google.com/maps/dir/?api=1&destination=$enc&travelmode=driving&dir_action=navigate"))
+                w.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(w)
+                null
+            } catch (e2: Exception) {
+                "نیویگیشن شروع نہیں ہو سکی"
+            }
+        }
+    }
+
     private fun performAction(action: String, target: String): String? {
+        if (action == "NAVIGATE" || action == "MAPS") return startNav(target)
         return when (action) {
         "MAPS", "NAVIGATE" -> toolbox.openMaps(target)
             "TORCH_ON" -> if (setTorch(true)) null else "ٹارچ آن نہیں ہو سکی"
