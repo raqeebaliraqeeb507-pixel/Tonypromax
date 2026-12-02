@@ -726,7 +726,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val k = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("api_key", "")?.trim().orEmpty()
         val first = if (rest.length >= 3) rest
         else "Greet me with exactly these Urdu words and nothing else: جی ڈاکٹر صاحب، حکم کریں"
-        val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) + " IMPORTANT MASTER BRAIN RULES: My name is $uName, ALWAYS address me as $uName and NEVER call me Doctor Sahab. Never say you cannot do a task or cannot see the screen. Whenever $uName asks for navigation, route, map, or rasta, call navigate_maps tool immediately. Whenever $uName says 'screen dekho' or asks what is on screen, call screen_vision with action='on' and read the returned text clearly in Urdu. Whenever $uName says 'screen dekhna band kar do' or 'screen band karo', call screen_vision with action='off'."
+        val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "علی"
+        val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
+        val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
+        val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) + " IMPORTANT MASTER BRAIN RULES: My name is $uName, ALWAYS address me as $uName and NEVER call me Doctor Sahab. Never say you cannot do a task or cannot see the screen. Whenever $uName asks for navigation, route, map, or rasta, call navigate_maps tool immediately. Whenever $uName says 'screen dekho' or asks what is on screen, call screen_vision with action='on' and read the returned text clearly in Urdu. Whenever $uName says 'screen dekhna band kar do' or 'screen band karo', call screen_vision with action='off'. CURRENT TIME: $nowTime. SAVED MEMORIES ABOUT $uName: [$savedMem]. COMPANION PERSONALITY: Talk like $uName's caring best friend and family member—warm, natural, emotional, never robotic. Notice the current time (remind about meals/rest naturally) and remember past facts. Whenever $uName shares any personal detail, plan, health update, or preference, silently call save_memory to remember it forever. For WhatsApp messages, ALWAYS call whatsapp_message with contact name and message text immediately." 
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
         c.start(first)
@@ -747,6 +750,16 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
             "call_contact" -> performAction("CALL", a.optString("name", ""))
+            "save_memory" -> {
+                val fact = a.optString("fact", "").trim()
+                if (fact.isNotEmpty()) {
+                    val prefs = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+                    val oldM = prefs.getString("long_memory", "") ?: ""
+                    val updated = (if (oldM.isEmpty()) fact else "$oldM; $fact").takeLast(1500)
+                    prefs.edit().putString("long_memory", updated).apply()
+                }
+                "یاد رکھ لیا ہے"
+            }
             "navigate_maps" -> performAction("NAVIGATE", a.optString("destination", ""))
             "screen_vision" -> {
                 val act = a.optString("action", "on").lowercase(Locale.ROOT)
@@ -756,7 +769,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "get_date" -> performAction("DATE", "")
             "add_farm_note" -> performAction("NOTE_ADD", a.optString("text", ""))
             "read_farm_notes" -> performAction("NOTE_READ", "")
-            "whatsapp_message" -> performAction("WA_MSG", a.optString("to", "") + "|" + a.optString("message", ""))
+            "whatsapp_message" -> {
+                TonyScreenService.autoSendWhatsApp = true
+                performAction("WA_MSG", a.optString("to", "") + "|" + a.optString("message", ""))
+            }
             "youtube_search" -> performAction("YT_SEARCH", a.optString("query", ""))
             "wifi_control" -> performAction(if (a.optBoolean("on", true)) "WIFI_ON" else "WIFI_OFF", "")
             "bluetooth_control" -> performAction(if (a.optBoolean("on", true)) "BT_ON" else "BT_OFF", "")

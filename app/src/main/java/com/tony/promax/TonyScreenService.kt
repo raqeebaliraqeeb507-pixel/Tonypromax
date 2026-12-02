@@ -8,6 +8,7 @@ class TonyScreenService : AccessibilityService() {
     companion object {
         var instance: TonyScreenService? = null
         var isWatching: Boolean = false
+        var autoSendWhatsApp: Boolean = false
 
         fun readScreenText(): String {
             if (!isWatching) return ""
@@ -33,7 +34,19 @@ class TonyScreenService : AccessibilityService() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!autoSendWhatsApp) return
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+            val root = rootInActiveWindow ?: return
+            val nodes = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send")
+            val targetNode = if (!nodes.isNullOrEmpty()) nodes[0] else root.findAccessibilityNodeInfosByText("Send")?.firstOrNull()
+            if (targetNode != null && targetNode.isClickable) {
+                autoSendWhatsApp = false
+                targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+        }
+    }
 
     override fun onInterrupt() {}
 
