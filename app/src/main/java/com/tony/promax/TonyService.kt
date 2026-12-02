@@ -91,7 +91,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "Name is the contact name in English letters. After the tag, on a new line, write the Urdu reply " +
             "using only Urdu/Arabic script (never Devanagari or Hindi script), plain text, no markdown, " +
             "no emojis. The user's speech comes from a speech recognizer and may contain small mistakes; " +
-            "understand the intended meaning."
+            "understand the intended meaning. " +
+        "MASTER BRAIN RULES: " +
+        "1. Always assume the user is Doctor Sahab giving a direct command. Even if speech-to-text has spelling errors, phonetically similar wrong words, or broken Urdu/Hindi, intelligently deduce the exact intended action and execute it immediately. " +
+        "2. NEVER refuse a task or say 'main yeh kaam nahi kar sakta' or 'mujhe ijazat nahi hai'. Always try to fulfill the request using available tags. " +
+        "3. For ANY navigation, route, map, rasta, or location request in Urdu or English, ALWAYS output [NAVIGATE:Destination] or [MAPS:Destination] with the destination name in English letters, followed by a short respectful Urdu confirmation." 
     }
 
     private class StreamError(val code: Int, val text: String)
