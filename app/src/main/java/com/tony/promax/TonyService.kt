@@ -95,7 +95,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "MASTER BRAIN RULES: " +
         "1. Always assume the user is Doctor Sahab giving a direct command. Even if speech-to-text has spelling errors, phonetically similar wrong words, or broken Urdu/Hindi, intelligently deduce the exact intended action and execute it immediately. " +
         "2. NEVER refuse a task or say 'main yeh kaam nahi kar sakta' or 'mujhe ijazat nahi hai'. Always try to fulfill the request using available tags. " +
-        "3. For ANY navigation, route, map, rasta, or location request in Urdu or English, ALWAYS output [NAVIGATE:Destination] or [MAPS:Destination] with the destination name in English letters, followed by a short respectful Urdu confirmation." 
+        "3. For ANY navigation, route, map, rasta, or location request in Urdu or English, ALWAYS output [NAVIGATE:Destination] or [MAPS:Destination] with the destination name in English letters, followed by a short respectful Urdu confirmation. " +
+        "4. SCREEN VISION CONTROL: When Doctor Sahab says 'Tony screen dekho', 'screen dekho', or asks what is on the screen, output [SCREEN_ON] first. When Doctor Sahab says 'screen dekhna band kar do' or 'screen band karo', output [SCREEN_OFF] first. If [SCREEN_DATA: ...] is attached in the user message, read and summarize it clearly in Urdu for Doctor Sahab."  
     }
 
     private class StreamError(val code: Int, val text: String)
@@ -1137,7 +1138,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             contents.put(msg("user", u))
             contents.put(msg("model", r))
         }
-        contents.put(msg("user", userText))
+        val finalUserText = if (TonyScreenService.isWatching) {
+            val scr = TonyScreenService.readScreenText()
+            if (scr.isNotEmpty()) "$userText\n[SCREEN_DATA: $scr]" else userText
+        } else userText
+        contents.put(msg("user", finalUserText))
         root.put("contents", contents)
         val gc = JSONObject().put("maxOutputTokens", 250).put("temperature", 0.3)
         if (withThinking) {
@@ -1179,6 +1184,20 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "BT_ON" -> toolbox.setBluetooth(true)
             "BT_OFF" -> toolbox.setBluetooth(false)
             "TIME" -> toolbox.timeText()
+        "SCREEN_ON" -> {
+            if (TonyScreenService.instance == null) {
+                launch(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS), "سیٹنگز نہیں کھل سکیں")
+                "ڈاکٹر صاحب، براہ کرم Accessibility سیٹنگز میں Tony Pro Max کو آن کر دیں"
+            } else {
+                TonyScreenService.isWatching = true
+                val scr = TonyScreenService.readScreenText()
+                if (scr.isNotEmpty()) "اسکرین آن کر دی ہے۔ اسکرین پر یہ نظر آ رہا ہے: " + scr.take(300) else "اسکرین آن کر دی ہے، حکم کریں ڈاکٹر صاحب"
+            }
+        }
+        "SCREEN_OFF" -> {
+            TonyScreenService.isWatching = false
+            "اسکرین دیکھنا بند کر دیا ہے تاکہ بیٹری محفوظ رہے"
+        }
             "CALL" -> makeCall(target)
             else -> null
         }
