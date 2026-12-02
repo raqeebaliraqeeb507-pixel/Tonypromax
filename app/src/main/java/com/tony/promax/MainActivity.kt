@@ -57,6 +57,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(statusText)
+        
+        val prefs = getSharedPreferences("tony_prefs", MODE_PRIVATE)
+        val userNameInput = android.widget.EditText(this).apply {
+            hint = "اپنا نام لکھیں (خالی چھوڑنے پر ڈاکٹر رقیب علی)"
+            setText(prefs.getString("user_name", ""))
+        }
+        val saveNameBtn = Button(this).apply {
+            text = "نام محفوظ کریں (SAVE NAME)"
+            setOnClickListener {
+                val nm = userNameInput.text.toString().trim()
+                prefs.edit().putString("user_name", nm).apply()
+                android.widget.Toast.makeText(this@MainActivity, if (nm.isEmpty()) "نام ڈاکٹر رقیب علی سیٹ ہو گیا" else "نام $nm محفوظ ہو گیا", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        layout.addView(userNameInput)
+        layout.addView(saveNameBtn)
         layout.addView(apiInput)
         layout.addView(saveBtn)
         layout.addView(startBtn)

@@ -42,7 +42,7 @@ class TonyTools(private val ctx: Context) {
     // Calendar فون کے اپنے ٹائم زون کا وقت دیتا ہے۔
 
     fun timeText(): String {
-        val c = Calendar.getInstance()
+        val c = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Karachi"))
         val h24 = c.get(Calendar.HOUR_OF_DAY)
         val m = c.get(Calendar.MINUTE)
         val h12 = if (h24 % 12 == 0) 12 else h24 % 12
@@ -61,7 +61,7 @@ class TonyTools(private val ctx: Context) {
     }
 
     fun dateText(): String {
-        val c = Calendar.getInstance()
+        val c = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Karachi"))
         val day = DAYS[c.get(Calendar.DAY_OF_WEEK) - 1]
         val d = c.get(Calendar.DAY_OF_MONTH)
         val mon = MONTHS[c.get(Calendar.MONTH)]
@@ -255,12 +255,25 @@ class TonyTools(private val ctx: Context) {
         return if (start(i)) "اینڈرائیڈ کی پابندی کی وجہ سے میں خود بلوٹوتھ نہیں بدل سکتا، اسکرین پر تصدیق یا سیٹنگ دیکھ لیں"
         else "بلوٹوتھ سیٹنگ نہیں کھل سکی"
     }
+
+    fun openMaps(destination: String): String? {
+        return try {
+            val uri = android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(destination))
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.google.android.apps.maps")
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (start(i)) null else {
+                val web = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com" + android.net.Uri.encode(destination))).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (start(web)) null else "گوگل میپس نہیں کھل سکا۔"
+            }
+        } catch (e: Exception) { "نیویگیشن شروع کرنے میں مسئلہ آیا۔" }
+    }
+
 }
 
-/**
- * الگ سے بولنے کے لیے چھوٹا TTS مددگار (ٹونی سروس کا اپنا TTS پہلے سے موجود ہے)۔
- * استعمال: val sp = TonySpeaker(this); sp.speak(TonyTools(this).timeAndDateText()); آخر میں sp.shutdown()
- */
 class TonySpeaker(ctx: Context) : TextToSpeech.OnInitListener {
     private var ready = false
     private var pendingText: String? = null

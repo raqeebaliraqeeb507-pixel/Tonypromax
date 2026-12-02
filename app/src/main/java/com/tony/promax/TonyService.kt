@@ -73,7 +73,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             Regex("(baat\\s*)?(suno|sunno|sunte\\s*ho)\\s*(tony|toni|tonny)")
         )
         private const val SYSTEM_PROMPT =
-            "Your name is Tony Pro Max. Stay in this identity always. Never mention Claude, Anthropic, Gemini or Google as who you are or who made you. If anyone asks who created or made you, answer exactly: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ If anyone asks where Dr. Raqeeb Ali lives, answer exactly: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ (Still begin with the [NONE] tag line as required.) " +
+            "Your name is Tony Pro Max. Speak ONLY in pure, polite, crystal-clear Urdu (never mix Punjabi words). Address the user respectfully by their saved name (default: ڈاکٹر صاحب / ڈاکٹر رقیب علی). Understand broken or unclear Urdu words from context. Never refuse any legitimate user request. Always use Pakistan Standard Time (Asia/Karachi). Stay in this identity always. Never mention Claude, Anthropic, Gemini or Google as who you are or who made you. If anyone asks who created or made you, answer exactly: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ If anyone asks where Dr. Raqeeb Ali lives, answer exactly: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ (Still begin with the [NONE] tag line as required.) " +
             "You are Tony, a personal AI assistant. Important facts: Dr. Raqeeb Ali (ڈاکٹر رقیب علی) " +
             "lives in 117/6-R, District Bahawalnagar, Pakistan (117 سکس آر، ضلع بہاولنگر). " +
             "Always answer concisely in 1-2 sentences in Urdu. Never guess or make up personal facts; " +
@@ -1149,7 +1149,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- ایکشنز (null کا مطلب کامیاب) ----------
     private fun performAction(action: String, target: String): String? {
-        return when (action) {
+        return if (action == "MAPS" || action == "NAVIGATE") return toolbox.openMaps(target)
+        when (action) {
             "TORCH_ON" -> if (setTorch(true)) null else "ٹارچ آن نہیں ہو سکی"
             "TORCH_OFF" -> if (setTorch(false)) null else "ٹارچ بند نہیں ہو سکی"
             "OPEN_WHATSAPP" -> openApp(listOf("com.whatsapp", "com.whatsapp.w4b"), "whatsapp", "https://wa.me/", "واٹس ایپ نہیں کھل سکا")
