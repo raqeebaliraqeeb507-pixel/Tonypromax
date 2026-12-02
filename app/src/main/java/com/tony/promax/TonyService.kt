@@ -54,7 +54,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         private const val SLEEP_MS = 12000L
         private const val MUTE_BEEP = true
         private val GEMINI_MODELS = listOf(
-            "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"
+            "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"
         )
         private val DEVANAGARI = Regex("[\\u0900-\\u097F]")
         private val ALLOWED_ACTIONS = setOf(
@@ -729,7 +729,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "علی"
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
-        val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) + " IMPORTANT MASTER BRAIN RULES: My name is $uName, ALWAYS address me as $uName and NEVER call me Doctor Sahab. Never say you cannot do a task or cannot see the screen. Whenever $uName asks for navigation, route, map, or rasta, call navigate_maps tool immediately. Whenever $uName says 'screen dekho' or asks what is on screen, call screen_vision with action='on' and read the returned text clearly in Urdu. Whenever $uName says 'screen dekhna band kar do' or 'screen band karo', call screen_vision with action='off'. CURRENT TIME: $nowTime. SAVED MEMORIES ABOUT $uName: [$savedMem]. COMPANION PERSONALITY: Talk like $uName's caring best friend and family member—warm, natural, emotional, never robotic. Notice the current time (remind about meals/rest naturally) and remember past facts. Whenever $uName shares any personal detail, plan, health update, or preference, silently call save_memory to remember it forever. For WhatsApp messages, ALWAYS call whatsapp_message with contact name and message text immediately." 
+        val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
+            " | ULTRA-FAST MASTER BRAIN: You are Tony Pro Max, $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
+            "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
+            "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call screen_vision(action='on') AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
+            "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
         c.start(first)
@@ -1213,7 +1217,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             } else {
                 TonyScreenService.isWatching = true
                 val scr = TonyScreenService.readScreenText()
-                if (scr.isNotEmpty()) "اسکرین آن کر دی ہے۔ اسکرین پر یہ نظر آ رہا ہے: " + scr.take(300) else "اسکرین آن کر دی ہے، حکم کریں ڈاکٹر صاحب"
+                if (scr.isNotEmpty()) "LIVE SCREEN CONTENT (Read this out to $uName right now): " + scr.take(1200) else "اسکرین آن ہے لیکن ابھی اسکرین پر کوئی تحریر نظر نہیں آ رہی"
             }
         }
         "SCREEN_OFF" -> {

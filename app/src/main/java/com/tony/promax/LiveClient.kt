@@ -51,7 +51,8 @@ class LiveClient(
         const val SILENCE_MS = 350
         private const val HOST = "generativelanguage.googleapis.com"
         private val STATIC_MODELS = listOf(
-            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-3.8-live",
+        "gemini-2.5-flash-native-audio-preview-12-2025",
             "gemini-live-2.5-flash-preview"
         )
         @Volatile private var goodModel: String? = null
