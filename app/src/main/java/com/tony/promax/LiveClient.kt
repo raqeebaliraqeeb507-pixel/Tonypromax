@@ -138,7 +138,7 @@ class LiveClient(
         if (!alive) return
         val model = models[idx / 2]
         val hdr = idx % 2 == 0
-        var url = "wss://$HOST/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent"
+        var url = "wss://$HOST/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         if (!hdr) url += "?key=" + URLEncoder.encode(key, "UTF-8")
         val rb = Request.Builder().url(url)
         if (hdr) {
