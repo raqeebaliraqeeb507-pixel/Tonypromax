@@ -712,6 +712,12 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("save_memory", "Remember a personal fact about the user",
+                JSONObject().put("fact", str("The fact to remember")), "fact"))
+            .put(fnDecl("navigate_maps", "Start Google Maps navigation to a destination",
+                JSONObject().put("destination", str("Destination name in English letters")), "destination"))
+            .put(fnDecl("start_screen_vision", "Start looking at the phone screen", null, null))
+            .put(fnDecl("stop_screen_vision", "Stop looking at the phone screen to save battery", null, null))
         return JSONArray().put(JSONObject().put("functionDeclarations", decl))
     }
 
@@ -732,7 +738,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: You are Tony Pro Max, $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
-            "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call screen_vision(action='on') AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
+            "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
+            "MASTER BRAIN: Understand short Urdu/English commands instantly. Silently auto-correct speech-recognition mistakes from context (for example ہدم means حکم) and never mention the correction. " +
+            "When $uName says 'screen dekhna band karo' call stop_screen_vision at once. While screen vision is on, work step by step, check the screen after every action, and continue until the task is complete, then confirm briefly in Urdu. " +
+            "Before payments, deleting data, passwords or OTP codes, ask for a clear yes first. " +
             "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -765,6 +774,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 "یاد رکھ لیا ہے"
             }
             "navigate_maps" -> performAction("NAVIGATE", a.optString("destination", ""))
+            "start_screen_vision" -> performAction("SCREEN_ON", "")
+            "stop_screen_vision" -> performAction("SCREEN_OFF", "")
             "screen_vision" -> {
                 val act = a.optString("action", "on").lowercase(Locale.ROOT)
                 if (act == "off") performAction("SCREEN_OFF", "") else performAction("SCREEN_ON", "")

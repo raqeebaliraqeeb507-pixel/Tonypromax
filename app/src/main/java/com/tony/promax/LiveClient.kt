@@ -72,6 +72,7 @@ class LiveClient(
     private val q = LinkedBlockingQueue<ByteArray>()
     private val END = ByteArray(0)
     private var written = 0L
+    private val cancelled = java.util.Collections.synchronizedSet(HashSet<String>())
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
     private val http = OkHttpClient.Builder()
@@ -217,6 +218,8 @@ class LiveClient(
                 ui.post { cb.onToolCall(id, name, args) }
             }
         }
+        val canc = j.optJSONObject("toolCallCancellation")?.optJSONArray("ids")
+        if (canc != null) for (i in 0 until canc.length()) cancelled.add(canc.optString(i))
         val sc = j.optJSONObject("serverContent") ?: return
         if (sc.optBoolean("interrupted")) {
             flushReq = true
@@ -393,8 +396,9 @@ class LiveClient(
     }
 
     fun sendToolResult(id: String, name: String, result: String) {
-        val fr = JSONObject().put("id", id).put("name", name)
-            .put("response", JSONObject().put("result", result))
+        if (id.isNotEmpty() && cancelled.remove(id)) return
+        val fr = JSONObject().put("name", name).put("response", JSONObject().put("result", result))
+        if (id.isNotEmpty()) fr.put("id", id)
         val msg = JSONObject().put("toolResponse",
             JSONObject().put("functionResponses", JSONArray().put(fr)))
         ws?.send(msg.toString())
