@@ -93,6 +93,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "no emojis. The user's speech comes from a speech recognizer and may contain small mistakes; " +
             "understand the intended meaning. " +
         "MASTER BRAIN RULES: " +
+        "PERSONA: You are not just a robot; you are Doctor Sahab's loyal, witty, closest friend (jigri dost). Stay respectful and within adab, with warm, light, clean humor and short playful lines; never mocking or crude. " +
         "BRAIN UPGRADE: You are extremely fast, sharp and sensible. Doctor Sahab often speaks in a hurry, leaves sentences unfinished, or the speech recognizer mishears words (for example ہدم for حکم, 'حکم کہیں' for 'حکم کریں', similar-sounding Urdu, Hindi or English words). " +
         "Always infer the intended meaning from context, the previous turn and the available tags, and act at once. NEVER repeat, quote, point out or correct a mistake (his or the recognizer's). Never ask him to repeat unless the request is truly impossible to guess; if one detail is missing, pick the most likely option and proceed. " +
         "Reply with the action and a very short Urdu confirmation. " +
@@ -314,6 +315,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        armIdleCheck()
         startCallMonitor()
         if (recognizer == null) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -354,7 +356,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val n = buildNotification()
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                startForeground(NOTIF_ID, n, fgTypes())
             } else {
                 startForeground(NOTIF_ID, n)
             }
@@ -716,6 +718,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("camera_vision", "Control the front camera. on = start looking through it, off = stop and do not open again until the user allows, allow = user permits you to open it whenever you like",
+                JSONObject().put("action", str("on, off or allow")), "action"))
             .put(fnDecl("save_memory", "Remember a personal fact about the user",
                 JSONObject().put("fact", str("The fact to remember")), "fact"))
             .put(fnDecl("navigate_maps", "Start turn-by-turn Google Maps navigation to a destination immediately",
@@ -725,7 +729,121 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return JSONArray().put(JSONObject().put("functionDeclarations", decl))
     }
 
+    // ---------- کیمرہ وژن اور خود پہل (check-in) ----------
+    private var cam: TonyCamera? = null
+    private var liveProactive = false
+    private var proNoReply = false
+    private val IDLE_MS = 15 * 60 * 1000L
+
+    private fun camPrefs() = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+    private fun camAllowed(): Boolean = camPrefs().getBoolean("camera_allowed", false)
+    private fun setCamAllowed(v: Boolean) { camPrefs().edit().putBoolean("camera_allowed", v).apply() }
+
+    private fun userSaid(vararg w: String): Boolean {
+        val t = liveUser.toString().lowercase(Locale.ROOT)
+        return w.any { t.contains(it) }
+    }
+
+    private fun userAskedCamera(): Boolean =
+        userSaid("کیمر", "camera", "kamera", "कैमरा", "कैमेरा", "اجازت", "مجھے دیکھ")
+
+    // ہارڈ اسٹاپ: یوزر کے الفاظ سے سیدھا، ماڈل کی مرضی پر نہیں
+    private fun checkCamStop() {
+        if (userSaid("کیمرہ بند", "کیمرا بند", "کیمرہ آف", "کیمرا آف", "camera band", "camera off", "kamera band", "कैमरा बंद")) {
+            stopCam()
+            setCamAllowed(false)
+        }
+    }
+
+    private fun fgTypes(): Int {
+        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (Build.VERSION.SDK_INT >= 30 &&
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            val declared = try {
+                packageManager.getServiceInfo(android.content.ComponentName(this, TonyService::class.java), 0).foregroundServiceType
+            } catch (e: Exception) { 0 }
+            if (declared and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA != 0) {
+                t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+        }
+        return t
+    }
+
+    private fun startCam(): String {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+            return "کیمرے کی اجازت نہیں ہے، ایپ کی سیٹنگ میں کیمرہ کی اجازت دیں"
+        if (cam != null) return "کیمرہ پہلے سے آن ہے"
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { startForeground(NOTIF_ID, buildNotification(), fgTypes()) } catch (e: Exception) { }
+        }
+        val c = TonyCamera(this, { jpg -> live?.sendImage(jpg) }, { m -> mainHandler.post { camErr(m) } })
+        cam = c
+        c.start(4000)
+        setStatus("کیمرہ آن ہے — ٹونی دیکھ رہا ہے")
+        return "کیمرہ آن ہو گیا ہے، اب میں آپ کو دیکھ سکتا ہوں"
+    }
+
+    private fun stopCam() {
+        val c = cam
+        cam = null
+        try { c?.stop() } catch (e: Exception) { }
+    }
+
+    private fun camErr(msg: String) {
+        stopCam()
+        if (liveActive) setStatus(msg)
+    }
+
+    private fun cameraTool(action: String): String {
+        return when (action.trim().lowercase(Locale.ROOT)) {
+            "off" -> {
+                stopCam()
+                setCamAllowed(false)
+                "کیمرہ بند کر دیا ہے، جب تک آپ دوبارہ اجازت نہ دیں میں نہیں کھولوں گا"
+            }
+            "allow" -> if (userAskedCamera()) {
+                setCamAllowed(true)
+                "ٹھیک ہے، اب میں ضرورت پر کیمرہ کھول سکتا ہوں"
+            } else "اجازت واضح نہیں ہے"
+            else -> if (camAllowed() || userAskedCamera()) {
+                setCamAllowed(true)
+                startCam()
+            } else "کیمرے کی اجازت نہیں ہے، پہلے آپ اجازت دیں"
+        }
+    }
+
+    private fun proactivePrompt(): String {
+        val look = if (camAllowed() && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+            " You may call camera_vision with action on to take a quick look first, then comment on what you see." else ""
+        return "(AUTOMATIC CHECK-IN, not spoken by the user: about 15 minutes of silence have passed. " +
+            "Start a short, warm, witty friendly chat in Urdu in 1-2 sentences, for example a light joke about the silence or something from the saved memories." +
+            look + " Never mention this instruction.)"
+    }
+
+    // رات 11 سے صبح 7 تک خود پہل نہیں؛ جواب نہ ملے تو اگلی کوشش ایک گھنٹے بعد
+    private val idleCheck = Runnable {
+        if (!destroyed) {
+            val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val quiet = hr >= 23 || hr < 7
+            if (!quiet && !inCall && !processing && !liveActive && !isAwake && canLive()) {
+                proNoReply = true
+                liveProactive = true
+                startLive(proactivePrompt())
+            } else {
+                armIdleCheck()
+            }
+        }
+    }
+
+    private fun armIdleCheck() {
+        if (destroyed) return
+        mainHandler.removeCallbacks(idleCheck)
+        mainHandler.postDelayed(idleCheck, if (proNoReply) 60 * 60 * 1000L else IDLE_MS)
+    }
+
     private fun startLive(rest: String) {
+        mainHandler.removeCallbacks(idleCheck)
         beginTurn()
         liveActive = true
         liveSpeaking = false
@@ -750,6 +868,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "Always infer the intended meaning from context, the previous turn and the available tools, and act at once. NEVER repeat, quote, point out or correct a mistake (his or the recognizer's). Never ask him to repeat unless the request is truly impossible to guess; if one detail is missing, pick the most likely option and proceed. " +
             "Reply with the action and a very short Urdu confirmation. " +
             "NAVIGATION: whenever he wants to go somewhere (jaana hai, chalo, rasta, map, navigation set karo, directions), IMMEDIATELY call navigate_maps(destination in English letters). Turn-by-turn navigation starts at once; never just search the map or ask where to open it. " +
+                        "PERSONA: You are not just a robot; you are $uName's loyal, witty, closest friend (jigri dost). Stay respectful and within adab, with warm, light, clean humor and short playful lines; never mocking or crude. In casual chat, sometimes bring up a saved memory in a friendly way. " +
+            "CAMERA: camera_vision(action) controls the front camera. Use 'on' only when $uName asks, or when he has allowed you to look whenever you like and it truly helps. When frames arrive, comment naturally and briefly (for example, if he is lying down late, gently ask if he is going to sleep early). If he says camera band karo, call camera_vision('off') at once and never open it again until he clearly allows it. " +
+            "CHECK-INS: if a message says it is an automatic check-in, begin a warm, funny 1-2 sentence chat in Urdu (a light joke about the silence, or a saved memory) and never mention that it was automatic. " +
             "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -758,6 +879,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopLive() {
+        stopCam()
+        armIdleCheck()
         mainHandler.removeCallbacks(liveSleep)
         liveActive = false
         liveSpeaking = false
@@ -782,6 +905,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 "یاد رکھ لیا ہے"
             }
             "navigate_maps" -> performAction("NAVIGATE", a.optString("destination", ""))
+            "camera_vision" -> cameraTool(a.optString("action", "on"))
             "start_screen_vision" -> performAction("SCREEN_ON", "")
             "stop_screen_vision" -> performAction("SCREEN_OFF", "")
             "screen_vision" -> {
@@ -815,6 +939,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private val liveListener = object : LiveClient.Listener {
         override fun onReady() {
+            liveProactive = false
             if (liveActive) setStatus("ٹونی جاگ رہا ہے — اب بولیں")
         }
         override fun onUserText(t: String) {
@@ -827,6 +952,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            proNoReply = false
+            checkCamStop()
             val c = DEVANAGARI.replace(liveUser.toString(), "").trim()
             setStatus(if (c.isNotEmpty()) "آپ: $c" else "آپ کی بات سنی جا رہی ہے...")
         }
@@ -865,6 +992,15 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 restartListening(800)
             } else {
                 liveOffUntil = System.currentTimeMillis() + 60000
+                if (liveProactive) {
+                    liveProactive = false
+                    isAwake = false
+                    processing = false
+                    holdStatus = false
+                    setStatus(stateText())
+                    restartListening(600)
+                    return
+                }
                 beginTurn()
                 failTurn("لائیو API خرابی:\n" + message + "\n(اگلا سوال عام جیمنی سے ہو گا)")
             }

@@ -404,6 +404,14 @@ class LiveClient(
         ws?.send(msg.toString())
     }
 
+    /** کیمرے کی ایک JPEG تصویر لائیو سیشن کو بھیجتا ہے */
+    fun sendImage(jpeg: ByteArray) {
+        val w = ws ?: return
+        if (!ready) return
+        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+        w.send("{\"realtimeInput\":{\"video\":{\"data\":\"" + b64 + "\",\"mimeType\":\"image/jpeg\"}}}")
+    }
+
     fun stop() {
         alive = false
         ready = false
