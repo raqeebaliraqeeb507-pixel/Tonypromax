@@ -44,7 +44,7 @@
     <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
         <uses-permission android:name="android.permission.SEND_SMS"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
-    <application
+    <application android:roundIcon="@mipmap/tony_pro" android:icon="@mipmap/tony_pro"
         android:allowBackup="true"
         android:label="Tony Pro Max"
         android:theme="@style/Theme.MaterialComponents.DayNight.DarkActionBar">
