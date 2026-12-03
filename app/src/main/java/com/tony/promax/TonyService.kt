@@ -718,6 +718,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("system_setting", "Change a phone setting. name: wifi, bluetooth, mobile_data, airplane, hotspot, data_saver, brightness, volume, ring_volume, screen_timeout, rotation, battery_saver, developer_options, usb_debugging, private_dns or ns/key. value: on/off or a number 0-100 (up/down for brightness and volume). For developer_options and usb_debugging also pass confirmed=yes after the user said yes",
+                JSONObject().put("name", str("Setting name")).put("value", str("on, off or a number")).put("confirmed", str("yes only after the user agreed")), "name"))
+            .put(fnDecl("get_setting", "Read the current value of a phone setting",
+                JSONObject().put("name", str("Setting name")), "name"))
+            .put(fnDecl("system_check", "Inspect a phone feature, find the root cause and fix it automatically. topic: internet, wifi, data, battery, permissions, tony or all",
+                JSONObject().put("topic", str("What to check")), "topic"))
+            .put(fnDecl("device_health", "Quick silent health scan of the phone", null, null))
             .put(fnDecl("read_screen", "Read the visible screen as a text list of elements with @x,y coordinates", null, null))
             .put(fnDecl("click_element", "Tap a visible element by its text or description",
                 JSONObject().put("text", str("Visible text or description of the element")), "text"))
@@ -974,6 +981,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startLive(rest: String) {
+        armHealth()
         mainHandler.removeCallbacks(idleCheck)
         beginTurn()
         liveActive = true
@@ -1005,12 +1013,46 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                         "SCREEN VISION: When $uName says 'screen dekho' call start_screen_vision and reply exactly: جی، میں سکرین دیکھ رہا ہوں۔ (read or summarize the screen only if he asked what is on it). When he says 'screen dekhna band karo' or 'screen band karo' call stop_screen_vision at once and reply exactly: ٹھیک ہے، میں نے سکرین دیکھنا بند کر دیا ہے۔ Never claim you cannot see the screen before calling read_screen; screen content arrives as a text list (tap targets with @x,y) and as images. If the list says protected or not readable, say the screen is protected. " +
             "SCREEN CONTROL: use click_element (text), tap_coordinates (x,y from the list), type_text, scroll, go_back and open_settings. After every action the tool returns the new screen; work step by step and verify on the screen until the task is truly done, then confirm briefly in simple Urdu. For 'falani setting kar do' (dark mode, Wi-Fi, brightness and so on) open Settings yourself, use the Settings search box or the menus, switch it, and check the result. For 'mujhe yeh setting samajh nahi aa rahi, tum khud kar do' read the open settings screen, choose the best correct configuration, apply it with clicks, and briefly explain in simple Urdu what you changed and why. " +
             "SAFETY: tools return NEEDS_CONFIRMATION for sensitive actions (deleting data, payments, resets, security settings). Then ask a short yes/no question in Urdu and wait; never retry before he says yes. Never type passwords, PINs or OTP codes; ask him to enter them himself. If a tool says BLOCKED, STOP or ERROR, tell him plainly and do not try workarounds. " +
-            "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
+            "SYSTEM CONTROL: you can change phone settings with system_setting (wifi, bluetooth, mobile data, airplane, hotspot, brightness, volume, screen timeout, battery saver, private dns) and read them with get_setting. After changing a radio setting verify with get_setting before saying it is done. If a tool answers MANUAL or NEED, finish the job with read_screen and click_element, or tell the user the one exact step. Never claim a setting changed unless the tool or get_setting confirmed it. " +
+        "SELF-HEALING: when the user says things like go check X and see what is wrong, or X check karo kya masla hai, call system_check with the topic, explain the root cause in one short Urdu sentence, let it fix what it can, finish the rest yourself, verify, then say the result in one or two sentences. For developer options, USB debugging, permissions and anything about security ask a short yes first. Never delete data, pay, or reset anything without an explicit spoken yes. " +
+        "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
+        "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
         c.start(first)
         mainHandler.postDelayed(liveSleep, 25000)
     }
+
+    // ===== System control / self-healing / health watch =====
+    private var healthArmed = false
+    private val healthLast = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val healthRun = object : Runnable {
+        override fun run() {
+            Thread {
+                try {
+                    val r = TonySystem.diagnose(this@TonyService, "all", false)
+                    val now = System.currentTimeMillis()
+                    val fresh = r.issues.filter { now - (healthLast[it] ?: 0L) > 30 * 60 * 1000L }
+                    if (fresh.isNotEmpty()) { fresh.forEach { healthLast[it] = now }; TonySystem.notify(this@TonyService, fresh.first()) }
+                    if (r.fixed.isNotEmpty()) TonySystem.notify(this@TonyService, "خودکار ٹھیک کیا: " + r.fixed.first())
+                } catch (e: Exception) { }
+            }.start()
+            mainHandler.postDelayed(this, 10 * 60 * 1000L)
+        }
+    }
+    private fun armHealth() {
+        if (healthArmed) return
+        healthArmed = true
+        mainHandler.postDelayed(healthRun, 60000L)
+    }
+    private fun systemTool(name: String, a: JSONObject): String = try {
+        when (name) {
+            "system_setting" -> TonySystem.set(this, a.optString("name"), a.optString("value"), a.optString("confirmed").lowercase() in listOf("yes", "true", "1"))
+            "get_setting" -> TonySystem.get(this, a.optString("name"))
+            "system_check" -> TonySystem.diagnose(this, a.optString("topic", "all"), true).text()
+            else -> TonySystem.diagnose(this, "all", false).text()
+        }
+    } catch (e: Exception) { "ERROR: " + e.message }
 
     private fun stopLive() {
         endVision()
@@ -1027,6 +1069,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun runTool(name: String, a: JSONObject): String {
         val r: String? = when (name) {
             "start_screen_vision" -> visionStart()
+            "system_setting", "get_setting", "system_check", "device_health" -> systemTool(name, a)
             "stop_screen_vision" -> visionStop()
             "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
             "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
