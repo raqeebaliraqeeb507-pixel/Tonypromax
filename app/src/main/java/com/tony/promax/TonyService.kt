@@ -61,7 +61,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "NONE", "TORCH_ON", "TORCH_OFF", "OPEN_WHATSAPP", "OPEN_YOUTUBE", "OPEN_TIKTOK",
             "OPEN_FACEBOOK", "OPEN_CAMERA", "OPEN_SETTINGS", "OPEN_WIFI", "OPEN_BLUETOOTH",
             "TIME", "CALL", "OPEN_APP",
-            "DATE", "NOTE_ADD", "NOTE_READ", "WA_MSG", "YT_SEARCH",
+            "DATE", "NOTE_ADD", "NOTE_READ", "SEND_SMS", "WA_MSG", "YT_SEARCH",
             "WIFI_ON", "WIFI_OFF", "BT_ON", "BT_OFF"
         )
         private val ALIASES = mapOf(
@@ -718,6 +718,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("send_sms", "Send a normal SMS text message directly in the background to a contact name or phone number",
+                JSONObject().put("to", str("Contact name or phone number")).put("message", str("Exact text to send")), "to"))
+            .put(fnDecl("message_status", "Check whether the last WhatsApp or SMS message was really sent", null, null))
             .put(fnDecl("system_setting", "Change a phone setting. name: wifi, bluetooth, mobile_data, airplane, hotspot, data_saver, brightness, volume, ring_volume, screen_timeout, rotation, battery_saver, developer_options, usb_debugging, private_dns or ns/key. value: on/off or a number 0-100 (up/down for brightness and volume). For developer_options and usb_debugging also pass confirmed=yes after the user said yes",
                 JSONObject().put("name", str("Setting name")).put("value", str("on, off or a number")).put("confirmed", str("yes only after the user agreed")), "name"))
             .put(fnDecl("get_setting", "Read the current value of a phone setting",
@@ -1016,6 +1019,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "SYSTEM CONTROL: you can change phone settings with system_setting (wifi, bluetooth, mobile data, airplane, hotspot, brightness, volume, screen timeout, battery saver, private dns) and read them with get_setting. After changing a radio setting verify with get_setting before saying it is done. If a tool answers MANUAL or NEED, finish the job with read_screen and click_element, or tell the user the one exact step. Never claim a setting changed unless the tool or get_setting confirmed it. " +
         "SELF-HEALING: when the user says things like go check X and see what is wrong, or X check karo kya masla hai, call system_check with the topic, explain the root cause in one short Urdu sentence, let it fix what it can, finish the rest yourself, verify, then say the result in one or two sentences. For developer options, USB debugging, permissions and anything about security ask a short yes first. Never delete data, pay, or reset anything without an explicit spoken yes. " +
         "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
+        "MESSAGING: after you launch a WhatsApp message Tony presses Send by itself. Say briefly that you are sending, then call message_status; if WhatsApp says PENDING call it once more; confirm only when it says SENT, and if it says FAILED tell the reason in one sentence. For a normal SMS or text message call send_sms with the contact name or number and the exact text. If it answers AMBIGUOUS or NOTFOUND ask the user which contact or for the number, never guess a number. After DONE call message_status once and when it says SENT confirm in Urdu with the contact name, for example: جی، پیغام بھیج دیا ہے۔ " +
         "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -1069,6 +1073,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun runTool(name: String, a: JSONObject): String {
         val r: String? = when (name) {
             "start_screen_vision" -> visionStart()
+            "send_sms" -> TonyMessaging.sendSms(this, a.optString("to"), a.optString("message"))
+            "message_status" -> TonyMessaging.status()
             "system_setting", "get_setting", "system_check", "device_health" -> systemTool(name, a)
             "stop_screen_vision" -> visionStop()
             "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
@@ -1551,6 +1557,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun performAction(action: String, target: String): String? {
+        if (action == "WA_MSG") TonyMessaging.armWaSend()
         if (action == "NAVIGATE" || action == "MAPS") return startNav(target)
         return when (action) {
         "MAPS", "NAVIGATE" -> toolbox.openMaps(target)
@@ -1568,6 +1575,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "DATE" -> toolbox.dateText()
             "NOTE_ADD" -> if (toolbox.addNote(target)) null else "نوٹ محفوظ نہیں ہو سکا"
             "NOTE_READ" -> toolbox.readToday()
+            "SEND_SMS" -> return TonyMessaging.smsAction(this, target)
             "WA_MSG" -> {
                 val parts = target.split("|", limit = 2)
                 toolbox.whatsApp(parts[0].trim(), if (parts.size > 1) parts[1].trim() else "")

@@ -180,6 +180,7 @@ class TonyTools(private val ctx: Context) {
      * بھیجنے کا بٹن آپ کو خود دبانا ہوگا (اینڈرائیڈ خود بھیجنے نہیں دیتا)۔
      */
     fun whatsApp(to: String, message: String): String? {
+        TonyMessaging.armWaSend()
         val pkg = when {
             installed(WHATSAPP) -> WHATSAPP
             installed(WHATSAPP_BIZ) -> WHATSAPP_BIZ
