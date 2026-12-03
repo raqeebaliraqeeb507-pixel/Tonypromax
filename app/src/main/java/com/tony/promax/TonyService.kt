@@ -54,7 +54,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         private const val SLEEP_MS = 12000L
         private const val MUTE_BEEP = true
         private val GEMINI_MODELS = listOf(
-            "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"
+            "gemini-4-hydrogen", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"
         )
         private val DEVANAGARI = Regex("[\\u0900-\\u097F]")
         private val ALLOWED_ACTIONS = setOf("NAVIGATE", "MAPS", 

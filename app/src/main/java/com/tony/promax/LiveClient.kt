@@ -51,6 +51,7 @@ class LiveClient(
         const val SILENCE_MS = 350
         private const val HOST = "generativelanguage.googleapis.com"
         private val STATIC_MODELS = listOf(
+            "gemini-4-live",
             "gemini-2.5-flash-native-audio-preview-12-2025",
             "gemini-live-2.5-flash-preview"
         )
@@ -120,8 +121,9 @@ class LiveClient(
                         if (ok) found.add(m.optString("name").removePrefix("models/"))
                     }
                 }
+                found.removeAll { it.contains("translate") }
                 found.sortBy { n ->
-                    (if (n.contains("native-audio")) 0 else if (n.contains("live")) 1 else 2) * 2 +
+                    (if (n.contains("hydrogen")) -1 else if (n.startsWith("gemini-4-live")) 0 else if (n.startsWith("gemini-4")) 1 else if (n.contains("native-audio")) 2 else if (n.contains("live")) 3 else 4) * 2 +
                         (if (n.contains("flash")) 0 else 1)
                 }
                 out.addAll(found)
