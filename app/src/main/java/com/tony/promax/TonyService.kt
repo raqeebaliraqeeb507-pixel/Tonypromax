@@ -315,6 +315,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        armAmbient()
         armIdleCheck()
         startCallMonitor()
         if (recognizer == null) {
@@ -600,6 +601,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 onWake(t, m)
                 return
             }
+            ambientHook(texts)
             return
         }
         val t = texts[0]
@@ -1057,6 +1059,33 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             else -> TonySystem.diagnose(this, "all", false).text()
         }
     } catch (e: Exception) { "ERROR: " + e.message }
+
+    // ===== Ambient (hands-free) =====
+    private var ambientArmed = false
+    private val ambientRun = object : Runnable {
+        override fun run() {
+            try {
+                if (!destroyed && !liveActive && !processing && !inCall) {
+                    val due = TonyAmbient.popDue(this@TonyService)
+                    if (due != null) speakSimple("یاد دہانی: " + due)
+                }
+            } catch (e: Exception) { }
+            mainHandler.postDelayed(this, 60000L)
+        }
+    }
+    private fun armAmbient() {
+        TonyAmbient.say = { s -> mainHandler.post { if (!destroyed && !liveActive && !processing && !inCall) speakSimple(s) } }
+        if (ambientArmed) return
+        ambientArmed = true
+        mainHandler.postDelayed(ambientRun, 30000L)
+    }
+    private fun ambientHook(texts: List<String>) {
+        try {
+            val r = TonyAmbient.react(this, texts)
+            if (r != null) { speakSimple(r); return }
+            if (TonyAmbient.aiOn(this)) TonyAmbient.feed(this, texts[0])
+        } catch (e: Exception) { }
+    }
 
     private fun stopLive() {
         endVision()
