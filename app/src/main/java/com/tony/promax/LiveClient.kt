@@ -223,7 +223,7 @@ class LiveClient(
         val canc = j.optJSONObject("toolCallCancellation")?.optJSONArray("ids")
         if (canc != null) for (i in 0 until canc.length()) cancelled.add(canc.optString(i))
         val sc = j.optJSONObject("serverContent") ?: return
-        if (sc.optBoolean("interrupted")) {
+        if (sc.optBoolean("interrupted") && BARGE_IN) {
             flushReq = true
             q.clear()
         }
@@ -307,7 +307,7 @@ class LiveClient(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
             )
-            .setBufferSizeInBytes(maxOf(minOut, 24000))
+            .setBufferSizeInBytes(maxOf(minOut, 48000))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         t.play()
@@ -371,6 +371,8 @@ class LiveClient(
                 if (!playing) {
                     playing = true
                     ui.post { cb.onSpeaking(true) }
+                    val audioFix = System.currentTimeMillis()
+                    while (q.size < 2 && alive && !flushReq && System.currentTimeMillis() - audioFix < 200) Thread.sleep(10)
                 }
                 var off = 0
                 while (off < b.size && alive && !flushReq) {

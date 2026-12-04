@@ -163,6 +163,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     // ---------- مائیک کی بیپ خاموش ----------
     private fun muteBeep(mute: Boolean) {
         if (!MUTE_BEEP || beepMuted == mute) return
+        if (mute && liveActive) return
         beepMuted = mute
         val d = if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -990,6 +991,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         mainHandler.removeCallbacks(idleCheck)
         beginTurn()
         liveActive = true
+        muteBeep(false)
         liveSpeaking = false
         liveTurnFresh = true
         liveUser.setLength(0)
