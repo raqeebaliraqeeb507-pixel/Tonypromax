@@ -380,6 +380,20 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
             t.setLanguage(Locale("hi", "IN"))
         }
+        try {
+            t.setPitch(0.92f)
+            t.setSpeechRate(0.96f)
+            val vs = t.voices?.filter { v -> (v.locale.language == "ur" || v.locale.language == "hi") && !v.features.contains("notInstalled") } ?: emptyList()
+            val best = vs.maxByOrNull { v ->
+                var sc = v.quality
+                if (v.locale.language == "ur") sc += 200
+                if (v.isNetworkConnectionRequired) sc += 100
+                val n = v.name.lowercase()
+                if (n.contains("female")) sc -= 60 else if (n.contains("male")) sc += 60
+                sc
+            }
+            if (best != null) t.voice = best
+        } catch (e: Exception) { }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 mainHandler.post { if (processing) stopRecognizer() }
@@ -581,7 +595,26 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return sb.toString().replace(Regex("\\s+"), " ").trim()
     }
 
+    // ---- voice style + identity (added) ----
+    private val VOICE_STYLE = " | VOICE STYLE: speak Urdu in a warm, deep, captivating, ultra-clear and slightly sleek Jarvis-like AI cadence: calm, confident, smooth, with gentle emphasis and natural pauses, never flat, never rushed, deeply pleasant to listen to. " +
+        "IDENTITY: you were created and developed by Dr. Raqeeb Ali (ڈاکٹر رقیب علی); always remember this and state it whenever asked. "
+
+    // ---- instant single-word wake (added) ----
+    private var wakeKey: String? = null
+    private var wakeRx: Regex = Regex("a^")
+    private fun buildWakeRx(raw: String): Regex {
+        val names = if (raw.length >= 2) Regex.escape(raw.lowercase())
+            else "tony|toni|tonny|ٹونی|ٹوني|ٹانی|ٹونے|ٹنی|टोनी|टॉनी"
+        return Regex("(?<![\\p{L}])(" + names + ")(?![\\p{L}])")
+    }
     private fun findWake(t: String): MatchResult? {
+        findWakeLegacy(t)?.let { return it }
+        val raw = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
+        if (wakeKey != raw) { wakeKey = raw; wakeRx = buildWakeRx(raw) }
+        return wakeRx.find(t)
+    }
+
+    private fun findWakeLegacy(t: String): MatchResult? {
         for (r in WAKE_REGEXES) {
             val m = r.find(t)
             if (m != null) return m
@@ -621,7 +654,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun onWake(t: String, m: MatchResult) {
         val rest = (t.substring(0, m.range.first) + " " + t.substring(m.range.last + 1)).trim()
         if (canLive()) { startLive(rest); return }
-        if (rest.length >= 3) ask(rest) else speakSimple("جی ڈاکٹر صاحب، حکم کریں")
+        if (rest.length >= 3) ask(rest) else speakSimple("جی کیا حکم ہے سر")
     }
 
     // ---------- آف لائن موڈ (مقامی جوابات) ----------
@@ -999,11 +1032,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         setStatus("لائیو آواز جڑ رہی ہے...")
         val k = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("api_key", "")?.trim().orEmpty()
         val first = if (rest.length >= 3) rest
-        else "Greet me with exactly these Urdu words and nothing else: جی ڈاکٹر صاحب، حکم کریں"
-        val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "علی"
+        else "Greet me with exactly these Urdu words and nothing else: جی کیا حکم ہے سر"
+        val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "ڈاکٹر رقیب علی"
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
-        val dynamicLivePrompt = LIVE_PROMPT.replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
+        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: You are Tony Pro Max, $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
             "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
