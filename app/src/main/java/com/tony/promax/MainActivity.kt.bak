@@ -79,6 +79,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         layout.addView(userNameInput)
+        wakeInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) { }
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("wake_name", e?.toString()?.trim().orEmpty()).apply() }
+        })
         layout.addView(wakeInput)
         layout.addView(saveNameBtn)
         apiInputRef = apiInput
@@ -91,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(apiInput)
         layout.addView(saveBtn)
         layout.addView(getKeyBtn)
+        layout.addView(TonyVoiceprint.buildBox(this))
         layout.addView(startBtn)
         setContentView(layout)
     }

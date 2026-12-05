@@ -1,0 +1,241 @@
+package com.tony.promax
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.ContactsContract
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
+import java.util.Locale
+
+/**
+ * Incoming call announcer: rings 7 s normally, then lowers the ringtone, maxes the media volume, says who is calling
+ * and listens 6 s for pick up / decline. Everything is restored afterwards.
+ */
+object TonyCall {
+    private const val RING_WAIT = 7000L
+    private const val LISTEN_MS = 6000L
+    private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var number: String? = null
+    private var ringing = false
+    private var modified = false
+    private var decided = false
+    private var origRing = -1
+    private var origMusic = -1
+    private var origMode = -1
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var rec: SpeechRecognizer? = null
+    private var announceRun: Runnable? = null
+    private var endRun: Runnable? = null
+    private var receiver: BroadcastReceiver? = null
+
+    private val DECLINE = Regex("(نہ\\s*اٹھا|نا\\s*اٹھا|نہیں|نہی|کاٹ|کٹ\\s*کر|ریجیکٹ|\\bna\\s*utha|\\bnahi|\\bnahin|\\bkaat|\\bcut\\b|\\bno\\b|decline|reject|ना\\s*उठा|नहीं|काट|नही)")
+    private val ACCEPT = Regex("(اٹھا\\s*لو|اٹھالو|اٹھاؤ|اٹھا\\s*لیں|ہاں|ہاں جی|جی ہاں|\\butha\\s*lo|\\buthalo|\\bhaan|\\bhan\\b|pick\\s*up|\\bpickup|\\byes\\b|\\bok\\b|okay|उठा\\s*लो|उठालो|हाँ|हां|हा\\b)")
+    private val DIGIT = arrayOf("صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو")
+
+    private fun has(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    fun enabled(c: Context): Boolean =
+        c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getBoolean("call_announce", true) &&
+            has(c, Manifest.permission.READ_PHONE_STATE)
+
+    // ---------------- number from the system broadcast ----------------
+    fun start(c: Context) {
+        if (receiver != null) return
+        val r = object : BroadcastReceiver() {
+            @Suppress("DEPRECATION")
+            override fun onReceive(ctx: Context, i: Intent) {
+                val st = i.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+                if (st == TelephonyManager.EXTRA_STATE_RINGING) {
+                    val n = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+                    if (!n.isNullOrBlank()) number = n
+                } else if (st == TelephonyManager.EXTRA_STATE_IDLE) number = null
+            }
+        }
+        try { c.applicationContext.registerReceiver(r, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)); receiver = r } catch (e: Exception) { }
+    }
+
+    fun stop(c: Context) {
+        cancel(c)
+        try { receiver?.let { c.applicationContext.unregisterReceiver(it) } } catch (e: Exception) { }
+        receiver = null
+        try { tts?.shutdown() } catch (e: Exception) { }
+        tts = null; ttsReady = false
+    }
+
+    // ---------------- ring flow ----------------
+    fun onRinging(c: Context) {
+        val ctx = c.applicationContext
+        cancel(ctx)
+        ringing = true; decided = false
+        ensureTts(ctx)
+        val r = Runnable { announce(ctx) }
+        announceRun = r
+        ui.postDelayed(r, RING_WAIT)
+    }
+
+    private fun ensureTts(c: Context) {
+        if (tts != null) return
+        tts = TextToSpeech(c) { st ->
+            if (st == TextToSpeech.SUCCESS) {
+                val t = tts
+                if (t != null) {
+                    var r = t.setLanguage(Locale("ur", "PK"))
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) r = t.setLanguage(Locale("hi", "IN"))
+                    try { t.setPitch(0.92f); t.setSpeechRate(0.95f) } catch (e: Exception) { }
+                    ttsReady = true
+                }
+            }
+        }
+    }
+
+    private fun am(c: Context) = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun announce(c: Context) {
+        if (!ringing || decided) return
+        val a = am(c)
+        origRing = a.getStreamVolume(AudioManager.STREAM_RING)
+        origMusic = a.getStreamVolume(AudioManager.STREAM_MUSIC)
+        origMode = a.ringerMode
+        modified = true
+        try { a.setStreamVolume(AudioManager.STREAM_RING, 0, 0) } catch (e: Exception) {
+            try { a.setStreamVolume(AudioManager.STREAM_RING, 1, 0) } catch (x: Exception) { }
+        }
+        try { a.setStreamVolume(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0) } catch (e: Exception) { }
+        val n = number
+        val who: String = if (n.isNullOrBlank()) "نامعلوم نمبر" else (nameFor(c, n) ?: digits(n))
+        val text = "جی سر آپ کی کال آ رہی ہے، $who کی کال ہے، اٹھاؤں یا نہ اٹھاؤں؟"
+        val t = tts
+        if (t == null || !ttsReady) { restore(c); return }
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) { }
+            override fun onDone(id: String?) { ui.postDelayed({ listen(c) }, 350) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) { ui.post { listen(c) } }
+        })
+        val p = Bundle()
+        p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+        p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        try { t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()) } catch (e: Exception) { }
+        t.speak(text, TextToSpeech.QUEUE_FLUSH, p, "tonycall")
+    }
+
+    private fun digits(n: String): String {
+        val parts = ArrayList<String>()
+        for (ch in n) { if (ch in '0'..'9') parts.add(DIGIT[ch - '0']) else if (ch == '+') parts.add("پلس") }
+        return parts.joinToString("، ")
+    }
+
+    private fun nameFor(c: Context, n: String): String? {
+        if (!has(c, Manifest.permission.READ_CONTACTS)) return null
+        return try {
+            val u = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(n))
+            var out: String? = null
+            c.contentResolver.query(u, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { cu ->
+                if (cu.moveToFirst()) out = cu.getString(0)
+            }
+            out
+        } catch (e: Exception) { null }
+    }
+
+    // ---------------- 6 s answer window ----------------
+    private fun listen(c: Context) {
+        if (!ringing || decided) return
+        val end = System.currentTimeMillis() + LISTEN_MS
+        val er = Runnable { finish(c) }
+        endRun = er
+        ui.postDelayed(er, LISTEN_MS)
+        startRec(c, end)
+    }
+
+    private fun startRec(c: Context, end: Long) {
+        if (!ringing || decided || System.currentTimeMillis() >= end) return
+        try {
+            try { rec?.destroy() } catch (e: Exception) { }
+            val r = SpeechRecognizer.createSpeechRecognizer(c)
+            rec = r
+            r.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(p: Bundle?) { }
+                override fun onBeginningOfSpeech() { }
+                override fun onRmsChanged(v: Float) { }
+                override fun onBufferReceived(b: ByteArray?) { }
+                override fun onEndOfSpeech() { }
+                override fun onEvent(t: Int, p: Bundle?) { }
+                override fun onPartialResults(b: Bundle?) { handle(c, b) }
+                override fun onResults(b: Bundle?) { if (!handle(c, b)) ui.postDelayed({ startRec(c, end) }, 150) }
+                override fun onError(e: Int) { ui.postDelayed({ startRec(c, end) }, 250) }
+            })
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            r.startListening(i)
+        } catch (e: Exception) { }
+    }
+
+    private fun handle(c: Context, b: Bundle?): Boolean {
+        if (decided) return true
+        val list = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return false
+        for (x in list) {
+            val t = x.lowercase().replace(Regex("[\\p{P}\\u200c\\u200d]"), " ")
+            if (DECLINE.containsMatchIn(t)) { decided = true; act(c, false); return true }
+            if (ACCEPT.containsMatchIn(t)) { decided = true; act(c, true); return true }
+        }
+        return false
+    }
+
+    private fun act(c: Context, accept: Boolean) {
+        try { rec?.destroy() } catch (e: Exception) { }
+        rec = null
+        try {
+            val tm = c.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            if (!has(c, Manifest.permission.ANSWER_PHONE_CALLS)) throw SecurityException("no ANSWER_PHONE_CALLS")
+            if (accept) tm.acceptRingingCall()
+            else if (Build.VERSION.SDK_INT >= 28) tm.endCall()
+        } catch (e: Exception) { }
+        restore(c)
+    }
+
+    private fun finish(c: Context) {
+        if (!decided) decided = true
+        try { rec?.destroy() } catch (e: Exception) { }
+        rec = null
+        restore(c)
+    }
+
+    private fun restore(c: Context) {
+        if (!modified) return
+        modified = false
+        val a = am(c)
+        try { if (origMode >= 0) a.ringerMode = origMode } catch (e: Exception) { }
+        try { if (origRing >= 0) a.setStreamVolume(AudioManager.STREAM_RING, origRing, 0) } catch (e: Exception) { }
+        try { if (origMusic >= 0) a.setStreamVolume(AudioManager.STREAM_MUSIC, origMusic, 0) } catch (e: Exception) { }
+    }
+
+    /** call answered, ended or app shutting down: undo everything */
+    fun cancel(c: Context) {
+        ringing = false
+        announceRun?.let { ui.removeCallbacks(it) }; announceRun = null
+        endRun?.let { ui.removeCallbacks(it) }; endRun = null
+        try { rec?.destroy() } catch (e: Exception) { }
+        rec = null
+        try { tts?.stop() } catch (e: Exception) { }
+        restore(c.applicationContext)
+    }
+}

@@ -316,6 +316,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonyVoiceprint.init(this); TonyVoiceprint.pauseHook = { stopRecognizer() }; TonyVoiceprint.resumeHook = { restartListening(0) }
         TonyOffline.start(this, { speakSimple(it) }, { n, a -> runTool(n, a) }, { stopRecognizer() }, { restartListening(0) }, { off -> setStatus(if (off) "آف لائن موڈ" else stateText()) })
         armAmbient()
         armIdleCheck()
@@ -486,6 +487,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun restartListening(delay: Long) {
+        if (TonyVoiceprint.enrolling) return
         if (TonyOffline.blockGoogle) return
         if (inCall) return
         mainHandler.removeCallbacks(startRunnable)
@@ -610,11 +612,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return Regex("(?<![\\p{L}])(" + names + ")(?![\\p{L}])")
     }
     private fun findWake(t: String): MatchResult? {
-        findWakeLegacy(t)?.let { return it }
         val raw = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
-        if (wakeKey != raw) { wakeKey = raw; wakeRx = buildWakeRx(raw) }
-        return wakeRx.find(t)
+        if (raw.length < 2) findWakeLegacy(t)?.let { return it }
+        return TonyWake.find(t, raw)
     }
+
 
     private fun findWakeLegacy(t: String): MatchResult? {
         for (r in WAKE_REGEXES) {
