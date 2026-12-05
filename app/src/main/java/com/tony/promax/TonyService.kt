@@ -332,6 +332,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonyBubble.sync(this)
         TonyPower.setOn(this, true); TonyCall.start(this)
         TonyVoiceprint.init(this); TonyVoiceprint.pauseHook = { stopRecognizer() }; TonyVoiceprint.resumeHook = { restartListening(0) }
         TonyOffline.start(this, { speakSimple(it) }, { n, a -> runTool(n, a) }, { stopRecognizer() }, { restartListening(0) }, { off -> setStatus(if (off) "آف لائن موڈ" else stateText()) })

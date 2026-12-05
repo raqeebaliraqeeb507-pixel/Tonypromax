@@ -97,12 +97,14 @@ class MainActivity : AppCompatActivity() {
         layout.addView(saveBtn)
         layout.addView(getKeyBtn)
         layout.addView(TonyVoiceprint.buildBox(this))
+        layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(startBtn)
         setContentView(layout)
     }
 
     override fun onResume() {
         super.onResume()
+        TonyBubble.onResume(this)
         handler.post(updater)
         handler.postDelayed({ tryAutoKey() }, 500)
     }

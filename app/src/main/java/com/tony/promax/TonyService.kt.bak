@@ -51,7 +51,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         var liveStatus: String = "ٹونی بند ہے"
         private const val CHANNEL_ID = "tony_channel"
         private const val NOTIF_ID = 117
-        private const val SLEEP_MS = 12000L
+        private const val SLEEP_MS = 15000L
         private const val MUTE_BEEP = true
         private val GEMINI_MODELS = listOf(
             "gemini-4-hydrogen", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"
@@ -205,6 +205,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun onCallState(state: Int) {
+        if (state != TelephonyManager.CALL_STATE_RINGING) TonyCall.cancel(this)
         if (destroyed) return
         if (state != TelephonyManager.CALL_STATE_IDLE && liveActive) stopLive()
         when (state) {
@@ -233,6 +234,21 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun onCallRinging() {
+        if (!TonyCall.enabled(this)) { onCallRingingLegacy(); return }
+        if (inCall) return
+        inCall = true
+        cancelSleepTimer()
+        isAwake = false
+        turnId++
+        processing = true
+        stopRecognizer()
+        try { if (liveActive) stopLive() } catch (e: Exception) { }
+        try { tts?.stop() } catch (e: Exception) { }
+        setStatus("آپ کی کال آ رہی ہے")
+        TonyCall.onRinging(this)
+    }
+
+    private fun onCallRingingLegacy() {
         if (inCall) return
         inCall = true
         cancelSleepTimer()
@@ -316,6 +332,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonyPower.setOn(this, true); TonyCall.start(this)
         TonyVoiceprint.init(this); TonyVoiceprint.pauseHook = { stopRecognizer() }; TonyVoiceprint.resumeHook = { restartListening(0) }
         TonyOffline.start(this, { speakSimple(it) }, { n, a -> runTool(n, a) }, { stopRecognizer() }, { restartListening(0) }, { off -> setStatus(if (off) "آف لائن موڈ" else stateText()) })
         armAmbient()
@@ -332,6 +349,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        try { TonyCall.stop(this) } catch (e: Exception) { }
         destroyed = true
         stopMonitors()
         stopLive()
@@ -540,7 +558,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                     if (error == SpeechRecognizer.ERROR_NO_MATCH && isAwake) armSleepTimer()
                     val ran = SystemClock.elapsedRealtime() - lastStartAt
                     if (ran < 2500L) quickFails++ else quickFails = 0
-                    val wait = if (quickFails == 0) 300L else minOf(5000L, 700L * quickFails)
+                    val wait = if (quickFails == 0) 300L else minOf(if (isAwake) 700L else 5000L, 700L * quickFails)
                     restartListening(wait)
                 }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
@@ -628,6 +646,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
         if (texts.isEmpty()) {
             if (isAwake) armSleepTimer()
             return
@@ -1213,6 +1232,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
             visionWatch()
             proNoReply = false
             checkCamStop()
@@ -1303,6 +1323,34 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return TonyVisionLocal.describe()
     }
 
+    // ---- exact voice shutdown (added) ----
+    private var shutdownPending = false
+    private var shutdownDone = false
+
+    private fun shutdownNow() {
+        if (shutdownPending) return
+        shutdownPending = true
+        TonyPower.setOn(this, false)
+        try { if (liveActive) stopLive() } catch (e: Exception) { }
+        speakSimple(TonyPower.MSG)
+        mainHandler.postDelayed({ finishShutdown() }, 10000)
+    }
+
+    private fun finishShutdown() {
+        if (shutdownDone) return
+        shutdownDone = true
+        TonyPower.setOn(this, false)
+        try { stopRecognizer() } catch (e: Exception) { }
+        try { recognizer?.destroy() } catch (e: Exception) { }
+        recognizer = null
+        try { if (liveActive) stopLive() } catch (e: Exception) { }
+        try { TonyCall.stop(this) } catch (e: Exception) { }
+        try { TonyOffline.shutdown() } catch (e: Exception) { }
+        try { setStatus("ٹونی بند ہے") } catch (e: Exception) { }
+        try { stopForeground(true) } catch (e: Exception) { }
+        stopSelf()
+    }
+
     private fun speakSimple(text: String) {
         beginTurn()
         setStatus("ٹونی: $text")
@@ -1320,6 +1368,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun allSpoken() {
+        if (shutdownPending) { mainHandler.postDelayed({ finishShutdown() }, 300); return }
         if (doneTurn == turnId) return
         doneTurn = turnId
         val t = turnId
