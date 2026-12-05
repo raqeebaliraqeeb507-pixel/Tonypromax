@@ -215,7 +215,7 @@ object TonyVoiceprint {
         val all = samples.flatten()
         val mean = DoubleArray(DIM); val std = DoubleArray(DIM)
         for (v in all) for (i in 0 until DIM) mean[i] += v[i]
-        for (i in 0 until DIM) mean[i] /= all.size
+        for (i in 0 until DIM) mean[i] = mean[i] / all.size.toDouble()
         for (v in all) for (i in 0 until DIM) std[i] += (v[i] - mean[i]) * (v[i] - mean[i])
         for (i in 0 until DIM) std[i] = max(1e-3, sqrt(std[i] / all.size))
         val ns = samples.map { norm(it, mean, std) }
