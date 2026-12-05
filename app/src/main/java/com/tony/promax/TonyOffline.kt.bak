@@ -41,6 +41,7 @@ object TonyOffline {
 
     @Volatile var offline = false
     @Volatile var blockGoogle = false
+    @Volatile var disabled = false
     private var started = false
     private lateinit var ctx: Context
     private lateinit var say: (String) -> Unit
@@ -61,6 +62,7 @@ object TonyOffline {
 
     fun start(c: Context, sayFn: (String) -> Unit, toolFn: (String, JSONObject) -> String,
               pause: () -> Unit, resume: () -> Unit, state: (Boolean) -> Unit) {
+        disabled = false
         if (started) return
         started = true
         ctx = c.applicationContext
@@ -75,6 +77,8 @@ object TonyOffline {
         } catch (e: Exception) { }
         exec.scheduleWithFixedDelay({ try { tick() } catch (e: Exception) { } }, 3, 12, TimeUnit.SECONDS)
     }
+
+    fun shutdown() { disabled = true; offline = false; blockGoogle = false; stopVosk() }
 
     // ---------------- network + speed monitor ----------------
     private fun probe(): Boolean {
@@ -100,6 +104,7 @@ object TonyOffline {
     }
 
     private fun tick() {
+        if (disabled) return
         if (probe()) { good++; bad = 0 } else { bad++; good = 0 }
         if (!offline && bad >= 2) goOffline()
         else if (offline && good >= 2) goOnline()

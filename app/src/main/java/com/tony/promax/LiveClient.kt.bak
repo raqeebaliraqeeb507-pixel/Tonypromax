@@ -284,6 +284,7 @@ class LiveClient(
     }
 
     private fun startAudio() {
+        TonyVoiceprint.gateBegin()
         val minIn = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val r = AudioRecord(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
@@ -329,7 +330,8 @@ class LiveClient(
                 val w = ws
                 if (!ready || w == null) continue
                 if (!BARGE_IN && (playing || System.currentTimeMillis() < muteUntil)) continue
-                val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
+                val gp = TonyVoiceprint.gate(buf, n) ?: continue
+                val b64 = Base64.encodeToString(gp, 0, if (gp === buf) n else gp.size, Base64.NO_WRAP)
                 w.send("{\"realtimeInput\":{\"audio\":{\"data\":\"" + b64 + "\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
             }
         } catch (e: Exception) {
