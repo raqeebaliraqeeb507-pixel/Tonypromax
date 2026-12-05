@@ -63,18 +63,34 @@ class MainActivity : AppCompatActivity() {
             hint = "اپنا نام لکھیں (خالی چھوڑنے پر ڈاکٹر رقیب علی)"
             setText(userPrefs.getString("user_name", ""))
         }
+        val wakeInput = android.widget.EditText(this).apply {
+            hint = "Assistant Wake Name (Default: Tony)"
+            setText(userPrefs.getString("wake_name", "") ?: "")
+        }
         val saveNameBtn = Button(this).apply {
             text = "نام محفوظ کریں (SAVE NAME)"
             setOnClickListener {
                 val nm = userNameInput.text.toString().trim()
                 userPrefs.edit().putString("user_name", nm).apply()
+                val wn = wakeInput.text.toString().trim()
+                userPrefs.edit().putString("wake_name", wn).apply()
+                prefs.edit().putString("user_name", nm).putString("wake_name", wn).apply()
                 android.widget.Toast.makeText(this@MainActivity, if (nm.isEmpty()) "نام ڈاکٹر رقیب علی سیٹ ہو گیا" else "نام $nm محفوظ ہو گیا", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         layout.addView(userNameInput)
+        layout.addView(wakeInput)
         layout.addView(saveNameBtn)
+        apiInputRef = apiInput
+        apiInput.setOnFocusChangeListener { _, f -> if (f && apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
+        apiInput.setOnClickListener { if (apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
+        val getKeyBtn = Button(this).apply {
+            text = "Get Key (API Key حاصل کریں)"
+            setOnClickListener { openKeyPage() }
+        }
         layout.addView(apiInput)
         layout.addView(saveBtn)
+        layout.addView(getKeyBtn)
         layout.addView(startBtn)
         setContentView(layout)
     }
@@ -82,11 +98,42 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         handler.post(updater)
+        handler.postDelayed({ tryAutoKey() }, 500)
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(updater)
+    }
+
+    private var apiInputRef: EditText? = null
+    private var lastKeyPage = 0L
+
+    private fun openKeyPage() {
+        lastKeyPage = System.currentTimeMillis()
+        Toast.makeText(this, "Tap 'Create API Key', copy it, and return here", Toast.LENGTH_LONG).show()
+        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/app/apikey"))) } catch (e: Exception) { }
+    }
+
+    private fun tryAutoKey() {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount == 0) return
+            val txt = clip.getItemAt(0).coerceToText(this)?.toString()?.trim() ?: return
+            if (!txt.startsWith("AIza") || txt.length <= 30) return
+            val p = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+            if (p.getString("api_key", "") == txt) return
+            p.edit().putString("api_key", txt).apply()
+            apiInputRef?.setText(txt)
+            Toast.makeText(this, "API Key Auto-Applied & Connected!", Toast.LENGTH_LONG).show()
+            checkPermissionsAndStart()
+        } catch (e: Exception) { }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) tryAutoKey()
     }
 
     private fun checkPermissionsAndStart() {

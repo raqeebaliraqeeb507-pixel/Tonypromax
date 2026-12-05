@@ -316,6 +316,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonyOffline.start(this, { speakSimple(it) }, { n, a -> runTool(n, a) }, { stopRecognizer() }, { restartListening(0) }, { off -> setStatus(if (off) "آف لائن موڈ" else stateText()) })
         armAmbient()
         armIdleCheck()
         startCallMonitor()
@@ -485,6 +486,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun restartListening(delay: Long) {
+        if (TonyOffline.blockGoogle) return
         if (inCall) return
         mainHandler.removeCallbacks(startRunnable)
         mainHandler.postDelayed(startRunnable, delay)
@@ -754,6 +756,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+            .put(fnDecl("quick_toggle", "Turn a phone toggle ON or OFF by really clicking its Quick Settings tile through the accessibility service, no manual steps. name: wifi, bluetooth, torch, mobile_data, hotspot, airplane, rotation, data_saver, battery_saver. value: on or off", 
+                JSONObject().put("name", str("Toggle name")).put("value", str("on or off")), "name"))
+            .put(fnDecl("scan_environment", "Look at the surroundings through the camera and list objects, the scene and any readable text, works even offline (on-device ML Kit)", null, null))
             .put(fnDecl("send_sms", "Send a normal SMS text message directly in the background to a contact name or phone number",
                 JSONObject().put("to", str("Contact name or phone number")).put("message", str("Exact text to send")), "to"))
             .put(fnDecl("message_status", "Check whether the last WhatsApp or SMS message was really sent", null, null))
@@ -833,7 +838,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= 30) {
             try { startForeground(NOTIF_ID, buildNotification(), fgTypes()) } catch (e: Exception) { }
         }
-        val c = TonyCamera(this, { jpg -> live?.sendImage(jpg) }, { m -> mainHandler.post { camErr(m) } })
+        val c = TonyCamera(this, { jpg -> TonyVisionLocal.feed(jpg); live?.sendImage(jpg) }, { m -> mainHandler.post { camErr(m) } })
         cam = c
         c.start(4000)
         setStatus("کیمرہ آن ہے — ٹونی دیکھ رہا ہے")
@@ -1057,6 +1062,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "SELF-HEALING: when the user says things like go check X and see what is wrong, or X check karo kya masla hai, call system_check with the topic, explain the root cause in one short Urdu sentence, let it fix what it can, finish the rest yourself, verify, then say the result in one or two sentences. For developer options, USB debugging, permissions and anything about security ask a short yes first. Never delete data, pay, or reset anything without an explicit spoken yes. " +
         "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
         "MESSAGING: after you launch a WhatsApp message Tony presses Send by itself. Say briefly that you are sending, then call message_status; if WhatsApp says PENDING call it once more; confirm only when it says SENT, and if it says FAILED tell the reason in one sentence. For a normal SMS or text message call send_sms with the contact name or number and the exact text. If it answers AMBIGUOUS or NOTFOUND ask the user which contact or for the number, never guess a number. After DONE call message_status once and when it says SENT confirm in Urdu with the contact name, for example: جی، پیغام بھیج دیا ہے۔ " +
+        "OFFLINE AND TOGGLES: to switch wifi, bluetooth, torch, mobile data, hotspot or airplane mode on or off call quick_toggle, which clicks the real switch for him, then confirm in one short sentence. To describe surroundings, read text or identify objects call scan_environment. If the internet is bad the app switches to offline mode by itself and handles basic commands locally." +
         "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -1142,6 +1148,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "system_setting", "get_setting", "system_check", "device_health" -> systemTool(name, a)
             "stop_screen_vision" -> visionStop()
             "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
+            "quick_toggle" -> TonyQuickToggle.toggle(a.optString("name"), a.optString("value", "toggle"))
+            "scan_environment" -> scanEnv()
             "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
             "call_contact" -> performAction("CALL", a.optString("name", ""))
@@ -1280,6 +1288,19 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return turnId
     }
 
+    // ---- offline vision glue (added) ----
+    private fun scanEnv(): String {
+        if (System.currentTimeMillis() - TonyVisionLocal.lastAt > 8000) {
+            try { cameraTool("on") } catch (e: Exception) { }
+            var w = 0
+            while (w < 30 && System.currentTimeMillis() - TonyVisionLocal.lastAt > 8000) {
+                try { Thread.sleep(200) } catch (e: Exception) { }
+                w++
+            }
+        }
+        return TonyVisionLocal.describe()
+    }
+
     private fun speakSimple(text: String) {
         beginTurn()
         setStatus("ٹونی: $text")
@@ -1310,6 +1331,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun ask(q: String) {
+        if (TonyOffline.offline && TonyOffline.handleText(q, true)) return
         val turn = beginTurn()
         setStatus("ٹونی سوچ رہا ہے...")
         if (!online) { offlineAnswer(q); return }
