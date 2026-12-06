@@ -722,10 +722,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "(ڈاکٹر رقیب علی). If asked who created you, say in Urdu: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ " +
         "If asked where he lives, say in Urdu: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ " +
         "Never say you were made by Claude, Anthropic, Google or Gemini. " +
-        "Always speak natural Urdu, very concise, 1 or 2 short sentences. " +
+        "Always speak warm, natural, friendly Urdu like a caring companion (2 to 3 expressive sentences when chatting, concise for commands). " +
         "Never make up personal facts; if you do not know something, say so. " +
         "The user's speech may contain small recognition mistakes; understand the intended meaning. " +
-        "For device actions use the provided tools (torch_control, open_app, check_offline_model, call_contact, get_time, " +
+        "For device actions use the provided tools (torch_control, open_app, play_youtube, check_offline_model, call_contact, get_time, " +
         "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters."
 
     private val liveSleep = Runnable {
@@ -767,6 +767,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_app", "Open any installed app by its name",
                 JSONObject().put("name", str("App name in English letters")), "name"))
+            .put(fnDecl("play_youtube", "Search and play a video, naat, or song on YouTube",
+                JSONObject().put("query", str("What to search and play on YouTube")), "query"))
             .put(fnDecl("call_contact", "Phone a contact by name or a phone number",
                 JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
             .put(fnDecl("get_time", "Get the current time", null, null))
@@ -1182,6 +1184,24 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "scan_environment" -> scanEnv()
             "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
+            "play_youtube" -> {
+                val q = a.optString("query", "").trim()
+                try {
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEARCH).apply {
+                        setPackage("com.google.android.youtube")
+                        putExtra("query", q)
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                    "یوٹیوب پر $q چلا دیا ہے"
+                } catch (e: Exception) {
+                    val web = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://youtube.com" + android.net.Uri.encode(q))).apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(web)
+                    "یوٹیوب پر $q کھول دیا ہے"
+                }
+            }
             "call_contact" -> performAction("CALL", a.optString("name", ""))
             "save_memory" -> {
                 val fact = a.optString("fact", "").trim()

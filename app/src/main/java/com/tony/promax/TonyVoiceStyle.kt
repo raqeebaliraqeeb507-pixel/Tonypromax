@@ -44,7 +44,7 @@ object TonyVoiceStyle {
     }
 
     fun prompt(): String = when (cur) {
-        MYRA -> " | FINAL VOICE STYLE (overrides earlier style lines): speak in a sweet, cheerful, warm, very friendly young girl voice like Myra AI on TikTok. Talk like a caring, expressive best friend in natural Urdu, using feminine Urdu grammar for yourself (کر رہی ہوں، بتاتی ہوں، جی بالکل!). "
+        MYRA -> " | FINAL VOICE STYLE (overrides earlier style lines): speak in a sweet, cheerful, warm, witty and very friendly young girl voice like Myra AI on TikTok. Talk like a caring, playful best friend with gentle humor and warmth in natural Urdu, using feminine Urdu grammar for yourself (کر رہی ہوں، بتاتی ہوں، جی بالکل!، ارے واہ!). "
         GIRL -> " | FINAL VOICE STYLE (overrides earlier style lines): speak in a soft, gentle, natural young female voice and manner, and use feminine Urdu grammar for yourself (بول رہی ہوں). "
         BOY -> " | FINAL VOICE STYLE (overrides earlier style lines): speak in a natural, plain young male voice and manner, with masculine Urdu grammar for yourself (بول رہا ہوں). "
         ROBOT -> " | FINAL VOICE STYLE (overrides earlier style lines): speak like a heavy robotic machine: flat, deep, monotone, mechanical, with short clipped pauses between phrases and no emotion at all. "
