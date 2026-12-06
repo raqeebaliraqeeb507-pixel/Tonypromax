@@ -726,7 +726,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "Never make up personal facts; if you do not know something, say so. " +
         "The user's speech may contain small recognition mistakes; understand the intended meaning. " +
         "For device actions use the provided tools (torch_control, open_app, play_youtube, check_offline_model, call_contact, get_time, " +
-        "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters."
+        "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters. " +
+        "OFFLINE MODE KNOWLEDGE: If the user asks how you work offline or what offline commands exist, explain clearly in natural Urdu: (1) You can work offline automatically when internet disconnects OR manually by turning ON the Offline Mode switch in the app. (2) Offline commands work directly without internet by saying the wake word Tony followed by commands like: وقت یا ٹائم بتاؤ (for time), ٹارچ آن کرو یا ٹارچ بند کرو (for flashlight), واٹس ایپ کھولو, یوٹیوب کھولو, ٹک ٹاک کھولو, فیس بک کھولو, کیمرہ کھولو, وائی فائی کھولو, بلوٹوتھ کھولو, سیٹنگ کھولو, and basic questions like تمہیں کس نے بنایا ہے or وہ کہاں رہتے ہیں۔"
 
     private val liveSleep = Runnable {
         if (liveActive) {
