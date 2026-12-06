@@ -68,6 +68,7 @@ object TonyOffline {
         ctx = c.applicationContext
         say = sayFn; tool = toolFn; pauseGoogle = pause; resumeGoogle = resume; onState = state
         db = NotesDb(ctx)
+        ensureModel()
         try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -140,7 +141,7 @@ object TonyOffline {
         if (downloading || modelDir().exists()) return
         try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            if (cm.isActiveNetworkMetered) return
+            // allow 4G download
         } catch (e: Exception) { }
         downloading = true
         exec.execute {
@@ -178,9 +179,9 @@ object TonyOffline {
                 if (voskModel == null) voskModel = Model(modelDir().absolutePath)
                 val rec = Recognizer(voskModel!!, 16000f)
                 val ss = SpeechService(rec, 16000f)
-                ui.post { try { pauseGoogle() } catch (e: Exception) { } }
-                Thread.sleep(600)
                 blockGoogle = true
+                ui.post { try { pauseGoogle() } catch (e: Exception) { } }
+                Thread.sleep(800)
                 ss.startListening(voskListener)
                 speechService = ss
             } catch (e: Exception) {
@@ -224,7 +225,7 @@ object TonyOffline {
             val rest = (t.substring(0, m.range.first) + " " + t.substring(m.range.last + 1)).trim()
             if (rest.length < 2) {
                 awakeUntil = now + 10000
-                speak("جی کیا حکم ہے سر")
+                speak("جی حکم کریں")
             } else handleText(rest, true)
         } else if (now < awakeUntil) {
             awakeUntil = 0
@@ -235,7 +236,7 @@ object TonyOffline {
     // ---------------- local intents ----------------
     private val ON = listOf("on", "चालू", "ऑन", "खोल", "शुरू", "जला", "चला", "आन", "آن", "چالو", "کھول", "جلا", "چلا")
     private val OFF = listOf("off", "बंद", "बन्द", "ऑफ", "बुझा", "آف", "بند", "بجھا")
-    private val TORCH = listOf("torch", "flashlight", "टॉर्च", "टार्च", "टोर्च", "फ्लैशलाइट", "ٹارچ", "ٹورچ")
+    private val TORCH = listOf("torch", "flashlight", "light", "batti", "लाइट", "बत्ती", "لائٹ", "بتی", "टॉर्च", "टार्च", "टोर्च", "फ्लैशलाइट", "ٹارچ", "ٹورچ")
     private val WIFI = listOf("wifi", "wi-fi", "वाईफाई", "वाई फाई", "वाइफाई", "वायफाय", "وائی فائی", "وائفائی")
     private val BT = listOf("bluetooth", "ब्लूटूथ", "ब्लू टूथ", "بلوٹوتھ")
     private val CALL = listOf("call", "कॉल", "फोन", "फ़ोन", "کال", "فون")
@@ -347,6 +348,23 @@ object TonyOffline {
         }
         if (has(t, TIME)) {
             return SimpleDateFormat("hh:mm a", Locale.US).format(Date()).let { "ابھی وقت ہے $it" }
+        }
+        if (t.contains("date") || t.contains("tareekh") || t.contains("تاریخ") || t.contains("तारीख")) {
+            return java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale.US).format(java.util.Date()).let { "آج کی تاریخ ہے $it" }
+        }
+        if (t.contains("open") || t.contains("kholo") || t.contains("کھولو") || t.contains("खोलो")) {
+            val clean = t.replace(Regex("open|kholo|کھولو|खोलो|app|ایپ|کو|को"), "").trim()
+            val pm = ctx.packageManager
+            for (app in pm.getInstalledApplications(0)) {
+                val lbl = pm.getApplicationLabel(app).toString().lowercase()
+                if (clean.isNotEmpty() && (lbl.contains(clean) || clean.contains(lbl))) {
+                    pm.getLaunchIntentForPackage(app.packageName)?.let {
+                        it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ctx.startActivity(it)
+                        return "${pm.getApplicationLabel(app)} کھول دیا ہے"
+                    }
+                }
+            }
         }
         return null
     }
