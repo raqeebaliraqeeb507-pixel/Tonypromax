@@ -276,7 +276,7 @@ object TonyHome {
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.parseColor("#02040A"), Color.parseColor("#0A1230"), Color.parseColor("#031018")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            vig = RadialGradient(w / 2f, h / 2f, maxOf(1f, (Math.max(w), h) * 0.75f), intArrayOf(0x00000000, 0x00000000, 0xCC000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            vig = RadialGradient(w / 2f, h / 2f, Math.max(w, h) * 0.75f, intArrayOf(0x00000000, 0x00000000, 0xCC000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
 
         override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); vis = v == VISIBLE; if (vis) postInvalidateOnAnimation() }
@@ -367,7 +367,7 @@ object TonyHome {
             val cx = width / 2f; val cy = height / 2f
             val R = min(width, height) / 2f * 0.94f
             // ambient glow
-            fill.shader = RadialGradient(cx, cy, maxOf(1f, (R * 1.12f)), intArrayOf(Color.argb((110 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 124, 77, 255), 0), floatArrayOf(0.55f, 0.82f, 1f), Shader.TileMode.CLAMP)
+            fill.shader = RadialGradient(cx, cy, R * 1.12f, intArrayOf(Color.argb((110 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 124, 77, 255), 0), floatArrayOf(0.55f, 0.82f, 1f), Shader.TileMode.CLAMP)
             cv.drawCircle(cx, cy, R * 1.12f, fill)
             fill.shader = null
             ring.shader = sweep
@@ -409,7 +409,7 @@ object TonyHome {
             cv.restore()
             // glowing core
             val cr = R * 0.46f * pulse
-            fill.shader = RadialGradient(cx, cy, maxOf(1f, (cr)), intArrayOf(Color.argb((250 * dim).toInt(), 255, 255, 255), Color.argb((190 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 41, 121, 255), 0), floatArrayOf(0f, 0.35f, 0.75f, 1f), Shader.TileMode.CLAMP)
+            fill.shader = RadialGradient(cx, cy, cr, intArrayOf(Color.argb((250 * dim).toInt(), 255, 255, 255), Color.argb((190 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 41, 121, 255), 0), floatArrayOf(0f, 0.35f, 0.75f, 1f), Shader.TileMode.CLAMP)
             cv.drawCircle(cx, cy, cr, fill)
             fill.shader = null
             txt.textSize = R * 0.26f
