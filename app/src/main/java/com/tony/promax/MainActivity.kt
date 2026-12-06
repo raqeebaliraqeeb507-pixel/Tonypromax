@@ -86,6 +86,16 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("wake_name", e?.toString()?.trim().orEmpty()).apply() }
         })
         layout.addView(wakeInput)
+        val saveWakeBtn = Button(this).apply {
+            text = "ٹونی کا نام محفوظ کریں (SAVE WAKE NAME)"
+            setOnClickListener {
+                val wn = wakeInput.text.toString().trim()
+                userPrefs.edit().putString("wake_name", wn).apply()
+                prefs.edit().putString("wake_name", wn).apply()
+                Toast.makeText(this@MainActivity, if (wn.isEmpty()) "نام Tony سیٹ ہو گیا" else "اسسٹنٹ کا نام $wn محفوظ ہو گیا!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        layout.addView(saveWakeBtn)
         layout.addView(saveNameBtn)
         apiInputRef = apiInput
         apiInput.setOnFocusChangeListener { _, f -> if (f && apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
@@ -122,7 +132,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
 
         val keepViews = listOf<android.view.View>(
-            userNameInput, wakeInput, saveNameBtn,
+            userNameInput, saveNameBtn, wakeInput, saveWakeBtn,
             apiInput, saveBtn, getKeyBtn,
             offlineSwitch
         )
