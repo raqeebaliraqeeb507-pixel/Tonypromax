@@ -51,7 +51,7 @@
         android:label="Tony Pro Max"
         android:theme="@style/Theme.MaterialComponents.DayNight.DarkActionBar">
         <activity
-            android:name=".MainActivity"
+            android:name=".MainActivity" android:windowSoftInputMode="adjustPan"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

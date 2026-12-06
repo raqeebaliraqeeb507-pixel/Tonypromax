@@ -203,7 +203,7 @@ object TonyBubble {
             val pulse = if (cycles == 0) 0.3f else (0.5f + 0.5f * sin(2 * PI * cycles * phase).toFloat())
             // glow
             val gr = r * (0.80f + 0.18f * pulse)
-            glow.shader = RadialGradient(cx, cy, gr, intArrayOf(alpha(col, 0.75f), alpha(col, 0.28f), alpha(col, 0f)), floatArrayOf(0.40f, 0.72f, 1f), Shader.TileMode.CLAMP)
+            glow.shader = RadialGradient(cx, cy, (gr).coerceAtLeast(1f), intArrayOf(alpha(col, 0.75f), alpha(col, 0.28f), alpha(col, 0f)), floatArrayOf(0.40f, 0.72f, 1f), Shader.TileMode.CLAMP)
             cv.drawCircle(cx, cy, gr, glow)
             // expanding ripples while listening / speaking
             if (state == LISTEN || state == SPEAK) {
@@ -215,7 +215,7 @@ object TonyBubble {
                 }
             }
             // core
-            core.shader = RadialGradient(cx - body * 0.30f, cy - body * 0.35f, body * 1.4f,
+            core.shader = RadialGradient(cx - body * 0.30f, cy - body * 0.35f, (body * 1.4f).coerceAtLeast(1f),
                 intArrayOf(mix(col, Color.WHITE, 0.65f), col, mix(col, Color.BLACK, 0.45f)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             cv.drawCircle(cx, cy, body, core)
             // thinking spinner
