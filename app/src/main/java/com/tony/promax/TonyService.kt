@@ -403,15 +403,15 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             t.setLanguage(Locale("hi", "IN"))
         }
         try {
-            t.setPitch(0.92f)
-            t.setSpeechRate(0.96f)
+            t.setPitch(1.22f)
+            t.setSpeechRate(1.02f)
             val vs = t.voices?.filter { v -> (v.locale.language == "ur" || v.locale.language == "hi") && !v.features.contains("notInstalled") } ?: emptyList()
             val best = vs.maxByOrNull { v ->
                 var sc = v.quality
                 if (v.locale.language == "ur") sc += 200
                 if (v.isNetworkConnectionRequired) sc += 100
                 val n = v.name.lowercase()
-                if (n.contains("female")) sc -= 60 else if (n.contains("male")) sc += 60
+                if (n.contains("female")) sc += 120 else if (n.contains("male")) sc -= 60
                 sc
             }
             if (best != null) t.voice = best
