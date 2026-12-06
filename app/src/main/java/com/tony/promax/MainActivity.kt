@@ -100,7 +100,12 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(TonyVoiceStyle.buildBox(this))
         layout.addView(startBtn)
-        setContentView(layout)
+        TonyHome.install(this, layout, statusText, listOf<android.view.View>(userNameInput, wakeInput, saveNameBtn, apiInput, saveBtn, getKeyBtn), startBtn, true)
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) { TonyHome.toggle(); return true }
+        return super.onOptionsItemSelected(item)
     }
 
     override fun onResume() {

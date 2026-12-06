@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(getKeyBtn)
         layout.addView(TonyVoiceprint.buildBox(this))
         layout.addView(TonyBubble.buildSwitch(this))
+        layout.addView(TonyVoiceStyle.buildBox(this))
         layout.addView(startBtn)
         setContentView(layout)
     }

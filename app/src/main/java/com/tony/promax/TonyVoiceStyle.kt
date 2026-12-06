@@ -22,6 +22,7 @@ object TonyVoiceStyle {
     private var lastApplied = ""
 
     fun init(c: Context) {
+        TonyHome.loadTune(c)
         cur = c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("voice_style", NATURAL) ?: NATURAL
     }
 
@@ -44,14 +45,15 @@ object TonyVoiceStyle {
 
     /** Android TextToSpeech (standard + offline). Cheap: only re-applies when the engine or style changed. */
     fun applyTts(t: TextToSpeech) {
-        if (t === lastTts && lastApplied == cur) return
-        lastTts = t; lastApplied = cur
+        val key = cur + TonyHome.tuneKey()
+        if (t === lastTts && lastApplied == key) return
+        lastTts = t; lastApplied = key
         try {
             when (cur) {
-                GIRL -> { t.setPitch(1.3f); t.setSpeechRate(1.0f) }
-                BOY -> { t.setPitch(0.9f); t.setSpeechRate(0.98f) }
-                ROBOT -> { t.setPitch(0.5f); t.setSpeechRate(0.85f) }
-                else -> { t.setPitch(1.0f); t.setSpeechRate(0.97f) }
+                GIRL -> { t.setPitch(1.3f * TonyHome.pitchMul()); t.setSpeechRate(1.0f * TonyHome.rateMul()) }
+                BOY -> { t.setPitch(0.9f * TonyHome.pitchMul()); t.setSpeechRate(0.98f * TonyHome.rateMul()) }
+                ROBOT -> { t.setPitch(0.5f * TonyHome.pitchMul()); t.setSpeechRate(0.85f * TonyHome.rateMul()) }
+                else -> { t.setPitch(1.0f * TonyHome.pitchMul()); t.setSpeechRate(0.97f * TonyHome.rateMul()) }
             }
             val want = if (cur == GIRL) "female" else if (cur == BOY || cur == ROBOT) "male" else ""
             if (want.isNotEmpty()) {
