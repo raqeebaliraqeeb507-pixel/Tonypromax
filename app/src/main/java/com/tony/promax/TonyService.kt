@@ -649,6 +649,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (featuresCmd(texts)) return
         if (voiceStyleCmd(texts)) return
         if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
         if (texts.isEmpty()) {
@@ -1236,6 +1237,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (liveFeaturesCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
             visionWatch()
@@ -1374,6 +1376,25 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         styleAt = System.currentTimeMillis()
         TonyVoiceStyle.set(this, st)
         mainHandler.post { liveSleep.run(); speakSimple(TonyVoiceStyle.confirm(st)) }
+        return true
+    }
+
+    // ---- features / changelog narrator (added) ----
+    private var featAt = 0L
+
+    private fun featuresCmd(texts: List<String>): Boolean {
+        val m = TonyFeatures.detect(texts) ?: return false
+        if (!isAwake && texts.none { findWake(it) != null }) return false
+        isAwake = true
+        Thread { val r = TonyFeatures.reply(this, m); mainHandler.post { speakSimple(r) } }.start()
+        return true
+    }
+
+    private fun liveFeaturesCmd(text: String): Boolean {
+        val m = TonyFeatures.detect(listOf(text)) ?: return false
+        if (System.currentTimeMillis() - featAt < 8000) return true
+        featAt = System.currentTimeMillis()
+        Thread { val r = TonyFeatures.reply(this, m); mainHandler.post { liveSleep.run(); speakSimple(r) } }.start()
         return true
     }
 

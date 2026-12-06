@@ -290,9 +290,10 @@ object TonyOffline {
         return true
     }
 
-    private fun short(r: String): String = if (r.length > 220) r.take(220) else r
+    private fun short(r: String): String = if (r.length > 4000) r.take(4000) else r
 
     private fun route(t: String): String? {
+        TonyFeatures.detect(listOf(t))?.let { return TonyFeatures.reply(ctx, it) }
         TonyVoiceStyle.detect(listOf(t))?.let { TonyVoiceStyle.set(ctx, it); return TonyVoiceStyle.confirm(it) }
         val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (has(t, TORCH)) {

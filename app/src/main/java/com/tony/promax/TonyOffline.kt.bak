@@ -293,6 +293,7 @@ object TonyOffline {
     private fun short(r: String): String = if (r.length > 220) r.take(220) else r
 
     private fun route(t: String): String? {
+        TonyVoiceStyle.detect(listOf(t))?.let { TonyVoiceStyle.set(ctx, it); return TonyVoiceStyle.confirm(it) }
         val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (has(t, TORCH)) {
             val v = onOff(t) ?: "on"

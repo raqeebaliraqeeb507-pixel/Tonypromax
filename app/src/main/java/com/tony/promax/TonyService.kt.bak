@@ -332,6 +332,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonyVoiceStyle.init(this)
         TonyBubble.sync(this)
         TonyPower.setOn(this, true); TonyCall.start(this)
         TonyVoiceprint.init(this); TonyVoiceprint.pauseHook = { stopRecognizer() }; TonyVoiceprint.resumeHook = { restartListening(0) }
@@ -438,6 +439,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speakChunk(text: String): Boolean {
+        tts?.let { TonyVoiceStyle.applyTts(it) }
         val t = tts
         if (!ttsReady || t == null) return false
         val mode = if (firstChunk) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -647,6 +649,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (voiceStyleCmd(texts)) return
         if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
         if (texts.isEmpty()) {
             if (isAwake) armSleepTimer()
@@ -1063,7 +1066,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "ڈاکٹر رقیب علی"
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
-        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
+        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE + TonyVoiceStyle.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: You are Tony Pro Max, $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
             "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
@@ -1233,6 +1236,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
             visionWatch()
             proNoReply = false
@@ -1350,6 +1354,27 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         try { setStatus("ٹونی بند ہے") } catch (e: Exception) { }
         try { stopForeground(true) } catch (e: Exception) { }
         stopSelf()
+    }
+
+    // ---- voice style commands (added) ----
+    private var styleAt = 0L
+
+    private fun voiceStyleCmd(texts: List<String>): Boolean {
+        val st = TonyVoiceStyle.detect(texts) ?: return false
+        if (!isAwake && texts.none { findWake(it) != null }) return false
+        isAwake = true
+        TonyVoiceStyle.set(this, st)
+        speakSimple(TonyVoiceStyle.confirm(st))
+        return true
+    }
+
+    private fun liveStyleCmd(text: String): Boolean {
+        val st = TonyVoiceStyle.detect(listOf(text)) ?: return false
+        if (System.currentTimeMillis() - styleAt < 8000) return true
+        styleAt = System.currentTimeMillis()
+        TonyVoiceStyle.set(this, st)
+        mainHandler.post { liveSleep.run(); speakSimple(TonyVoiceStyle.confirm(st)) }
+        return true
     }
 
     private fun speakSimple(text: String) {
