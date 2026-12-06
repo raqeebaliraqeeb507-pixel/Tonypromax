@@ -98,8 +98,6 @@ class MainActivity : AppCompatActivity() {
         layout.addView(saveWakeBtn)
         layout.addView(saveNameBtn)
         apiInputRef = apiInput
-        apiInput.setOnFocusChangeListener { _, f -> if (f && apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
-        apiInput.setOnClickListener { if (apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
         val getKeyBtn = Button(this).apply {
             text = "Get Key (API Key حاصل کریں)"
             setOnClickListener { openKeyPage() }
