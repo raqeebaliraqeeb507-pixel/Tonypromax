@@ -92,6 +92,25 @@ object TonyOffline {
         }
     }
 
+    fun modelStatus(): String {
+        if (!started) return "ابھی اسسٹنٹ آن نہیں ہے، پہلے Start بٹن دبائیں۔"
+        if (modelDir().exists()) return "جی ہاں، آف لائن وائس ماڈل مکمل ڈاؤن لوڈ ہو چکا ہے اور بالکل تیار ہے۔"
+        if (downloading) return "آف لائن وائس ماڈل ابھی ڈاؤن لوڈ ہو رہا ہے، براہ کرم ایک منٹ انتظار کریں۔"
+        ensureModel()
+        return "آف لائن ماڈل ابھی ڈاؤن لوڈ نہیں تھا، میں نے ابھی ڈاؤن لوڈ شروع کر دیا ہے۔"
+    }
+
+    fun setManualOffline(on: Boolean) {
+        if (!started) return
+        if (on) {
+            blockGoogle = true
+            if (!offline) goOffline()
+        } else {
+            blockGoogle = false
+            if (offline) goOnline()
+        }
+    }
+
     // ---------------- network + speed monitor ----------------
     private fun probe(): Boolean {
         return try {
@@ -312,6 +331,9 @@ object TonyOffline {
         TonyFeatures.detect(listOf(t))?.let { return TonyFeatures.reply(ctx, it) }
         TonyVoiceStyle.detect(listOf(t))?.let { TonyVoiceStyle.set(ctx, it); return TonyVoiceStyle.confirm(it) }
         val words = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if ((t.contains("model") || t.contains("ماڈل") || t.contains("मॉडल")) && (t.contains("download") || t.contains("ڈاؤن") || t.contains("डाउनलोड") || t.contains("offline") || t.contains("آف لائن"))) {
+            return modelStatus()
+        }
         if (has(t, TORCH)) {
             val v = onOff(t) ?: "on"
             return run("torch_control", JSONObject().put("on", v == "on"))

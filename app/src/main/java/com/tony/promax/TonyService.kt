@@ -725,7 +725,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "Always speak natural Urdu, very concise, 1 or 2 short sentences. " +
         "Never make up personal facts; if you do not know something, say so. " +
         "The user's speech may contain small recognition mistakes; understand the intended meaning. " +
-        "For device actions use the provided tools (torch_control, open_app, call_contact, get_time, " +
+        "For device actions use the provided tools (torch_control, open_app, check_offline_model, call_contact, get_time, " +
         "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters."
 
     private val liveSleep = Runnable {
@@ -771,6 +771,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
             .put(fnDecl("get_time", "Get the current time", null, null))
             .put(fnDecl("get_date", "Get today's date", null, null))
+            .put(fnDecl("check_offline_model", "Check if the offline voice model is downloaded and ready", null, null))
             .put(fnDecl("add_farm_note", "Save a note in the farmer diary",
                 JSONObject().put("text", str("The note text in Urdu")), "text"))
             .put(fnDecl("read_farm_notes", "Read today's farmer diary notes", null, null))
@@ -1200,6 +1201,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 val act = a.optString("action", "on").lowercase(Locale.ROOT)
                 if (act == "off") performAction("SCREEN_OFF", "") else performAction("SCREEN_ON", "")
             }
+            "check_offline_model" -> TonyOffline.modelStatus()
             "get_time" -> performAction("TIME", "")
             "get_date" -> performAction("DATE", "")
             "add_farm_note" -> performAction("NOTE_ADD", a.optString("text", ""))
