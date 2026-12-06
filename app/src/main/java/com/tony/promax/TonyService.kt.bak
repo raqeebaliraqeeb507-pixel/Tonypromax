@@ -403,15 +403,15 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             t.setLanguage(Locale("hi", "IN"))
         }
         try {
-            t.setPitch(0.92f)
-            t.setSpeechRate(0.96f)
+            t.setPitch(1.22f)
+            t.setSpeechRate(1.02f)
             val vs = t.voices?.filter { v -> (v.locale.language == "ur" || v.locale.language == "hi") && !v.features.contains("notInstalled") } ?: emptyList()
             val best = vs.maxByOrNull { v ->
                 var sc = v.quality
                 if (v.locale.language == "ur") sc += 200
                 if (v.isNetworkConnectionRequired) sc += 100
                 val n = v.name.lowercase()
-                if (n.contains("female")) sc -= 60 else if (n.contains("male")) sc += 60
+                if (n.contains("female")) sc += 120 else if (n.contains("male")) sc -= 60
                 sc
             }
             if (best != null) t.voice = best
@@ -649,6 +649,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (featuresCmd(texts)) return
         if (voiceStyleCmd(texts)) return
         if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
         if (texts.isEmpty()) {
@@ -724,7 +725,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "Always speak natural Urdu, very concise, 1 or 2 short sentences. " +
         "Never make up personal facts; if you do not know something, say so. " +
         "The user's speech may contain small recognition mistakes; understand the intended meaning. " +
-        "For device actions use the provided tools (torch_control, open_app, call_contact, get_time, " +
+        "For device actions use the provided tools (torch_control, open_app, check_offline_model, call_contact, get_time, " +
         "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters."
 
     private val liveSleep = Runnable {
@@ -739,6 +740,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun canLive(): Boolean {
+        val manualOff = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getBoolean("manual_offline", false)
+        if (manualOff) return false
+        if (online) TonyOffline.blockGoogle = false
         if (!online || liveActive || inCall) return false
         if (System.currentTimeMillis() < liveOffUntil) return false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
@@ -767,6 +771,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
             .put(fnDecl("get_time", "Get the current time", null, null))
             .put(fnDecl("get_date", "Get today's date", null, null))
+            .put(fnDecl("check_offline_model", "Check if the offline voice model is downloaded and ready", null, null))
             .put(fnDecl("add_farm_note", "Save a note in the farmer diary",
                 JSONObject().put("text", str("The note text in Urdu")), "text"))
             .put(fnDecl("read_farm_notes", "Read today's farmer diary notes", null, null))
@@ -1196,6 +1201,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 val act = a.optString("action", "on").lowercase(Locale.ROOT)
                 if (act == "off") performAction("SCREEN_OFF", "") else performAction("SCREEN_ON", "")
             }
+            "check_offline_model" -> TonyOffline.modelStatus()
             "get_time" -> performAction("TIME", "")
             "get_date" -> performAction("DATE", "")
             "add_farm_note" -> performAction("NOTE_ADD", a.optString("text", ""))
@@ -1236,6 +1242,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (liveFeaturesCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
             visionWatch()
@@ -1374,6 +1381,25 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         styleAt = System.currentTimeMillis()
         TonyVoiceStyle.set(this, st)
         mainHandler.post { liveSleep.run(); speakSimple(TonyVoiceStyle.confirm(st)) }
+        return true
+    }
+
+    // ---- features / changelog narrator (added) ----
+    private var featAt = 0L
+
+    private fun featuresCmd(texts: List<String>): Boolean {
+        val m = TonyFeatures.detect(texts) ?: return false
+        if (!isAwake && texts.none { findWake(it) != null }) return false
+        isAwake = true
+        Thread { val r = TonyFeatures.reply(this, m); mainHandler.post { speakSimple(r) } }.start()
+        return true
+    }
+
+    private fun liveFeaturesCmd(text: String): Boolean {
+        val m = TonyFeatures.detect(listOf(text)) ?: return false
+        if (System.currentTimeMillis() - featAt < 8000) return true
+        featAt = System.currentTimeMillis()
+        Thread { val r = TonyFeatures.reply(this, m); mainHandler.post { liveSleep.run(); speakSimple(r) } }.start()
         return true
     }
 

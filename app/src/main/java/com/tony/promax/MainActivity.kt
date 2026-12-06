@@ -24,7 +24,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+                super.onCreate(savedInstanceState)
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            runOnUiThread {
+                android.widget.Toast.makeText(this, "Error: ${e.javaClass.simpleName}: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         val prefs = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
 
         val scroll = android.widget.ScrollView(this).apply { isFillViewport = true }
