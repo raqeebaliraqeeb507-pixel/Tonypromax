@@ -81,6 +81,17 @@ object TonyOffline {
 
     fun shutdown() { disabled = true; offline = false; blockGoogle = false; stopVosk() }
 
+    fun setManualOffline(on: Boolean) {
+        if (!started) return
+        if (on) {
+            blockGoogle = true
+            if (!offline) goOffline()
+        } else {
+            blockGoogle = false
+            if (offline) goOnline()
+        }
+    }
+
     // ---------------- network + speed monitor ----------------
     private fun probe(): Boolean {
         return try {
@@ -144,6 +155,7 @@ object TonyOffline {
             // allow 4G download
         } catch (e: Exception) { }
         downloading = true
+        if (started) speak("آف لائن وائس ماڈل ڈاؤن لوڈ ہو رہا ہے، براہ کرم ایک منٹ انتظار کریں۔")
         exec.execute {
             try {
                 val tmpZip = File(ctx.cacheDir, "vosk.zip")
@@ -166,7 +178,10 @@ object TonyOffline {
                 }
                 File(tmpDir, MODEL_NAME).renameTo(modelDir())
                 tmpDir.deleteRecursively(); tmpZip.delete()
-            } catch (e: Exception) { }
+                if (started) speak("آف لائن وائس ماڈل ڈاؤن لوڈ مکمل ہو گیا ہے، اب آف لائن کمانڈز تیار ہیں۔")
+            } catch (e: Exception) {
+                if (started) speak("آف لائن ماڈل ڈاؤن لوڈ نہیں ہو سکا، انٹرنیٹ چیک کریں۔")
+            }
             downloading = false
         }
     }

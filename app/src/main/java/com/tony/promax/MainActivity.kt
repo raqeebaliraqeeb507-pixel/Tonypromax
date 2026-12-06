@@ -101,8 +101,32 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(TonyVoiceStyle.buildBox(this))
         layout.addView(startBtn)
+        val offlineSwitch = android.widget.Switch(this).apply {
+            text = "آف لائن موڈ (Offline Mode)"
+            textSize = 16f
+            setPadding(10, 20, 10, 20)
+            val isOff = prefs.getBoolean("manual_offline", false)
+            isChecked = isOff
+            if (isOff) {
+                TonyOffline.blockGoogle = true
+                TonyOffline.offline = true
+            }
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("manual_offline", checked).apply()
+                TonyOffline.setManualOffline(checked)
+            }
+        }
+        layout.addView(offlineSwitch)
+
         scroll.addView(layout)
         setContentView(scroll)
+
+        val keepViews = listOf<android.view.View>(
+            userNameInput, wakeInput, saveNameBtn,
+            apiInput, saveBtn, getKeyBtn,
+            offlineSwitch
+        )
+        TonyHome.install(this, layout, statusText, keepViews, startBtn, true)
 
     }
 
