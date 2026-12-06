@@ -699,6 +699,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             has("تمہارا نام", "آپ کا نام", "کون ہو", "کون ہیں", "نام کیا") ->
                 text = "میرا نام ٹونی پرو میکس ہے۔"
             has("وقت", "ٹائم", "بجے") -> tag = "TIME"
+            has("تاریخ", "ڈیٹ", "آج کیا دن") -> {
+                val sdf = java.text.SimpleDateFormat("dd MMMM yyyy, EEEE", java.util.Locale("ur", "PK"))
+                text = "آج کی تاریخ " + sdf.format(java.util.Date()) + " ہے۔"
+            }
             has("ٹارچ", "فلیش", "لائٹ") ->
                 tag = if (has("بند", "آف")) "TORCH_OFF" else "TORCH_ON"
             has("واٹس") -> tag = "OPEN_WHATSAPP"
