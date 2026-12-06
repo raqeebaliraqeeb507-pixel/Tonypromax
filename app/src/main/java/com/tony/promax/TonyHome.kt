@@ -61,7 +61,7 @@ object TonyHome {
     }
 
     /** red dot on the ☰ icon (used by the updater) */
-    fun setBadge(on: Boolean) {
+    fun updateBadgeState(on: Boolean) {
         badge = on
         val a = actRef?.get() ?: return
         a.runOnUiThread { a.supportActionBar?.setHomeAsUpIndicator(HamburgerDrawable(density, badge)) }
