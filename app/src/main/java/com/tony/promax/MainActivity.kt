@@ -27,9 +27,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
 
+        val scroll = android.widget.ScrollView(this).apply { isFillViewport = true }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(50, 80, 50, 50)
+            setPadding(45, 60, 45, 180)
         }
 
         statusText = TextView(this).apply {
@@ -100,7 +101,8 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(TonyVoiceStyle.buildBox(this))
         layout.addView(startBtn)
-        TonyHome.install(this, layout, statusText, listOf<android.view.View>(userNameInput, wakeInput, saveNameBtn, apiInput, saveBtn, getKeyBtn), startBtn, true)
+        scroll.addView(layout)
+        setContentView(scroll)
     }
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
