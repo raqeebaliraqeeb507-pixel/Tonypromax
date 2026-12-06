@@ -740,6 +740,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun canLive(): Boolean {
+        val manualOff = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getBoolean("manual_offline", false)
+        if (manualOff) return false
+        if (online) TonyOffline.blockGoogle = false
         if (!online || liveActive || inCall) return false
         if (System.currentTimeMillis() < liveOffUntil) return false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false

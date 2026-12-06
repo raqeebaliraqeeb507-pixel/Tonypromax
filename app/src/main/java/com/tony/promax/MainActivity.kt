@@ -103,6 +103,17 @@ class MainActivity : AppCompatActivity() {
         layout.addView(startBtn)
         scroll.addView(layout)
         setContentView(scroll)
+        try {
+            val sp = getSharedPreferences("TonyPrefs", android.content.Context.MODE_PRIVATE)
+            val sw = findViewById<android.widget.Switch>(R.id.switchOfflineMode)
+            val isOff = sp.getBoolean("manual_offline", false)
+            sw?.isChecked = isOff
+            if (isOff) TonyOffline.blockGoogle = true
+            sw?.setOnCheckedChangeListener { _, checked ->
+                sp.edit().putBoolean("manual_offline", checked).apply()
+                TonyOffline.blockGoogle = checked
+            }
+        } catch (e: Exception) { }
     }
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
