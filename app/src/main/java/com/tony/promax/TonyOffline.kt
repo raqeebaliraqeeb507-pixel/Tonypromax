@@ -100,17 +100,6 @@ object TonyOffline {
         return "آف لائن ماڈل ابھی ڈاؤن لوڈ نہیں تھا، میں نے ابھی ڈاؤن لوڈ شروع کر دیا ہے۔"
     }
 
-    fun setManualOffline(on: Boolean) {
-        if (!started) return
-        if (on) {
-            blockGoogle = true
-            if (!offline) goOffline()
-        } else {
-            blockGoogle = false
-            if (offline) goOnline()
-        }
-    }
-
     // ---------------- network + speed monitor ----------------
     private fun probe(): Boolean {
         return try {
