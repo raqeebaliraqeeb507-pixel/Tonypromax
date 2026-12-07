@@ -408,6 +408,11 @@ class LiveClient(
         }
     }
 
+    fun sendText(t: String) {
+        if (!ready) return
+        ws?.send("{\"realtimeInput\":{\"text\":" + JSONObject.quote(t) + "}}")
+    }
+
     fun sendToolResult(id: String, name: String, result: String) {
         if (id.isNotEmpty() && cancelled.remove(id)) return
         val fr = JSONObject().put("name", name).put("response", JSONObject().put("result", result))

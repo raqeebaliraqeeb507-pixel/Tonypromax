@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
             apiInput, saveBtn, getKeyBtn,
             offlineSwitch
         )
+        layout.addView(TonyLive.buildBox(this), 0)
         TonyHome.install(this, layout, statusText, keepViews, startBtn, true)
 
     }
