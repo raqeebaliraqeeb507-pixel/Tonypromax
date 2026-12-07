@@ -275,8 +275,9 @@ object TonyHome {
         private val t0 = System.nanoTime()
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            if (w <= 0 || h <= 0) return
             bg = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.parseColor("#02040A"), Color.parseColor("#0A1230"), Color.parseColor("#031018")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            vig = RadialGradient(w / 2f, h / 2f, Math.max(w, h) * 0.75f, intArrayOf(0x00000000, 0x00000000, 0xCC000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            vig = RadialGradient(w / 2f, h / 2f, Math.max(1f, Math.max(w, h) * 0.75f), intArrayOf(0x00000000, 0x00000000, 0xCC000000.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
 
         override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); vis = v == VISIBLE; if (vis) postInvalidateOnAnimation() }
