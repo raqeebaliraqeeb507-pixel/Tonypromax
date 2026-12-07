@@ -51,8 +51,8 @@ class LiveClient(
         const val SILENCE_MS = 350
         private const val HOST = "generativelanguage.googleapis.com"
         private val STATIC_MODELS = listOf(
-            "gemini-4-live",
             "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-2.0-flash-exp",
             "gemini-live-2.5-flash-preview"
         )
         @Volatile private var goodModel: String? = null
@@ -86,7 +86,7 @@ class LiveClient(
         initialText = text
         thread(name = "live-start") {
             try {
-                models = pickModels()
+                models = STATIC_MODELS
                 val gm = goodModel
                 val i = if (gm != null) models.indexOf(gm) else -1
                 idx = if (i >= 0) i * 2 + (if (goodHeader) 0 else 1) else 0
@@ -330,7 +330,7 @@ class LiveClient(
                 val w = ws
                 if (!ready || w == null) continue
                 if (!BARGE_IN && (playing || System.currentTimeMillis() < muteUntil)) continue
-                val gp = TonyVoiceprint.gate(buf, n) ?: continue
+                val gp = buf
                 val b64 = Base64.encodeToString(gp, 0, if (gp === buf) n else gp.size, Base64.NO_WRAP)
                 w.send("{\"realtimeInput\":{\"audio\":{\"data\":\"" + b64 + "\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
             }
