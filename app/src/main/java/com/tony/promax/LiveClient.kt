@@ -51,9 +51,10 @@ class LiveClient(
         const val SILENCE_MS = 350
         private const val HOST = "generativelanguage.googleapis.com"
         private val STATIC_MODELS = listOf(
-            "gemini-2.5-flash-native-audio-preview-12-2025",
-            "gemini-2.0-flash-exp",
-            "gemini-live-2.5-flash-preview"
+            "gemini-4-live-hydrogen",
+            "gemini-4-live",
+            "gemini-3.8-live",
+            "gemini-3.8-flash-live"
         )
         @Volatile private var goodModel: String? = null
         @Volatile private var goodHeader = true
@@ -86,7 +87,7 @@ class LiveClient(
         initialText = text
         thread(name = "live-start") {
             try {
-                models = STATIC_MODELS
+                models = pickModels()
                 val gm = goodModel
                 val i = if (gm != null) models.indexOf(gm) else -1
                 idx = if (i >= 0) i * 2 + (if (goodHeader) 0 else 1) else 0
@@ -123,8 +124,14 @@ class LiveClient(
                 }
                 found.removeAll { it.contains("translate") }
                 found.sortBy { n ->
-                    (if (n.contains("hydrogen")) -1 else if (n.startsWith("gemini-4-live")) 0 else if (n.startsWith("gemini-4")) 1 else if (n.contains("native-audio")) 2 else if (n.contains("live")) 3 else 4) * 2 +
-                        (if (n.contains("flash")) 0 else 1)
+                    val rank = when {
+                        n.contains("hydrogen") -> 0
+                        n.startsWith("gemini-4-live") || n.startsWith("gemini-4") -> 1
+                        n.startsWith("gemini-3.8") || n.contains("3.8") -> 2
+                        n.contains("native-audio") -> 3
+                        else -> 4
+                    }
+                    rank * 2 + (if (n.contains("flash")) 0 else 1)
                 }
                 out.addAll(found)
                 break
