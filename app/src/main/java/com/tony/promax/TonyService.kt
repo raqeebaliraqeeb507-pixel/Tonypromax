@@ -1868,15 +1868,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "اسکرین دیکھنا بند کر دیا ہے تاکہ بیٹری محفوظ رہے"
         }
             "CALL" -> makeCall(target)
-            else -> {
-                TonyDiagnostics.logIssue(this, name, "یہ ٹول یا کمانڈ کوڈ میں رجسٹرڈ نہیں ہے یا نامکمل ہے", "TonyService.kt میں اس ٹول کا ہینڈلر چیک کریں")
-                null
-            }
-        }
-        if (r != null && (r.startsWith("ERROR") || r.startsWith("NEED") || r.startsWith("FAILED"))) {
-            TonyDiagnostics.logIssue(this, name, r)
-        } else if (r != null) {
-            TonyDiagnostics.clearIssue(this, name)
+            else -> null
         }
     }
 
