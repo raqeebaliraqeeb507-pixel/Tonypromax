@@ -97,7 +97,9 @@ class MainActivity : AppCompatActivity() {
                 val wn = wakeInput.text.toString().trim()
                 userPrefs.edit().putString("wake_name", wn).apply()
                 prefs.edit().putString("wake_name", wn).apply()
-                Toast.makeText(this@MainActivity, if (wn.isEmpty()) "نام Tony سیٹ ہو گیا" else "اسسٹنٹ کا نام $wn محفوظ ہو گیا!", Toast.LENGTH_SHORT).show()
+                val isFem = TonyVoiceStyle.autoSelectByName(this@MainActivity, wn)
+                val vLabel = if (wn.isEmpty()) "مردانہ آواز" else if (isFem) "خاتون کی آواز" else "مردانہ آواز"
+                Toast.makeText(this@MainActivity, if (wn.isEmpty()) "نام Tony سیٹ ہو گیا" else "نام $wn محفوظ ہو گیا ($vLabel لگ گئی)!", Toast.LENGTH_SHORT).show()
             }
         }
         layout.addView(saveWakeBtn)

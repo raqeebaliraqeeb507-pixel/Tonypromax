@@ -1083,10 +1083,12 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val first = if (rest.length >= 3) rest
         else "Greet me with exactly these Urdu words and nothing else: جی کیا حکم ہے سر"
         val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "ڈاکٹر رقیب علی"
+        val botName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "Tony Pro Max"
+        val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Aoede", "Kore")
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
         val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE + TonyVoiceStyle.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
-            " | ULTRA-FAST MASTER BRAIN: You are Tony Pro Max, $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
+            " | ULTRA-FAST MASTER BRAIN: Your current name is $botName (also respond to Tony). Speak strictly as a ${if (isFemVoice) "female assistant (use feminine Urdu grammar like کرتی ہوں، رہی ہوں)" else "male assistant (use masculine Urdu grammar like کرتا ہوں، رہا ہوں)"}. You are $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
             "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
             "MASTER BRAIN: Understand short Urdu/English commands instantly. Silently auto-correct speech-recognition mistakes from context (for example ہدم means حکم) and never mention the correction. " +

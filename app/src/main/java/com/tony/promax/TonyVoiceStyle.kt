@@ -11,6 +11,26 @@ import android.widget.TextView
 import java.util.Locale
 
 object TonyVoiceStyle {
+
+    fun autoSelectByName(c: Context, rawName: String): Boolean {
+        val n = rawName.trim().lowercase()
+        if (n.isEmpty()) return false
+        val femaleList = listOf(
+            "مائرہ", "myra", "maira", "علینہ", "alina", "aleena", "آمنہ", "amna", "amina",
+            "سارہ", "sara", "sarah", "فاطمہ", "fatima", "عائشہ", "ayesha", "aisha",
+            "زینب", "zainab", "مریم", "maryam", "mariam", "اقرا", "iqra", "حنا", "hina",
+            "ندا", "nida", "ثنا", "sana", "کومل", "komal", "انعم", "anam", "نور", "noor",
+            "ایمان", "iman", "eman", "خدیجہ", "khadija", "رابعہ", "rabia", "مہک", "mehak",
+            "سدرہ", "sidra", "صبا", "saba", "اریبہ", "areeba", "لائبہ", "laiba", "جویریہ", "javeria"
+        )
+        val maleExceptions = listOf("حمزہ", "hamza", "طلحہ", "talha", "اسامہ", "usama", "حذیفہ", "huzaifa", "موسی", "musa", "عیسی", "isa", "مصطفی", "mustafa", "مرتضی", "murtaza")
+        val isFemale = femaleList.any { n.contains(it) } ||
+            (!maleExceptions.any { n.contains(it) } && (n.endsWith("ہ") || n.endsWith("ا") || n.endsWith("ی") || n.endsWith("a") || n.endsWith("i")))
+        val targetVoice = if (isFemale) "Aoede" else "Puck"
+        set(c, targetVoice)
+        return isFemale
+    }
+
     private const val PREF_VOICE = "live_voice_name"
     private var currentVoice = "Aoede"
 
