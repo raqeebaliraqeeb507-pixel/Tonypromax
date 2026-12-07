@@ -1,14 +1,25 @@
 package com.tony.promax
 
 import android.content.Context
+import android.graphics.Color
 import android.speech.tts.TextToSpeech
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.TextView
 import java.util.Locale
 
 object TonyVoiceStyle {
-    // Gemini Live کی سب سے قدرتی، جوان اور دلکش آوازیں: Aoede (خاتون) یا Puck (مردانہ)
     private const val PREF_VOICE = "live_voice_name"
+    private var currentVoice = "Aoede"
 
-    fun liveVoice(): String = "Aoede"
+    fun init(c: Context) {
+        currentVoice = c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+            .getString(PREF_VOICE, "Aoede") ?: "Aoede"
+    }
+
+    fun liveVoice(): String = currentVoice
 
     fun prompt(): String =
         " | VOICE & TONE: Speak in a natural, youthful, warm, crystal-clear and energetic Urdu voice. " +
@@ -23,15 +34,50 @@ object TonyVoiceStyle {
     }
 
     fun set(c: Context, v: String) {
+        currentVoice = v
         c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).edit().putString(PREF_VOICE, v).apply()
     }
 
     fun confirm(v: String): String = "آواز تبدیل کر دی گئی ہے۔"
 
+    fun buildBox(c: Context): View {
+        init(c)
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 16, 16, 16)
+        }
+        val title = TextView(c).apply {
+            text = "🎙 آواز کا انتخاب (AI Voice)"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+        }
+        box.addView(title)
+
+        val options = listOf(
+            "Aoede" to "مائرہ (نرم اور جوان آواز)",
+            "Kore" to "کورے (صاف اور پرسکون آواز)",
+            "Puck" to "پک (جوان مردانہ آواز)",
+            "Charon" to "کیرون (گہری جاروس آواز)"
+        )
+
+        val rg = RadioGroup(c)
+        for ((idName, label) in options) {
+            val rb = RadioButton(c).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                isChecked = (currentVoice == idName)
+                setOnClickListener { set(c, idName) }
+            }
+            rg.addView(rb)
+        }
+        box.addView(rg)
+        return box
+    }
+
     fun applyTts(tts: TextToSpeech) {
         try {
-            // قدرتی جوان پچ اور صاف رفتار (بھاری یا سست آواز نہیں)
-            tts.setPitch(1.04f)
+            val isMale = currentVoice == "Puck" || currentVoice == "Charon"
+            tts.setPitch(if (isMale) 0.96f else 1.04f)
             tts.setSpeechRate(1.02f)
             val voices = tts.voices ?: return
             val best = voices.filter { v ->
@@ -41,7 +87,11 @@ object TonyVoiceStyle {
                 if (v.locale.language == "ur") sc += 150
                 if (!v.isNetworkConnectionRequired) sc += 50
                 val n = v.name.lowercase(Locale.ROOT)
-                if (n.contains("female") || n.contains("wavenet") || n.contains("neural")) sc += 80
+                if (isMale) {
+                    if (n.contains("male") && !n.contains("female")) sc += 80
+                } else {
+                    if (n.contains("female")) sc += 80
+                }
                 sc
             }
             if (best != null) tts.voice = best
