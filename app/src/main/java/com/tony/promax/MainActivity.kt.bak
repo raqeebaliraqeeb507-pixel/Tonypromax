@@ -24,7 +24,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+                super.onCreate(savedInstanceState)
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            runOnUiThread {
+                android.widget.Toast.makeText(this, "Error: ${e.javaClass.simpleName}: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         val prefs = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
 
         val scroll = android.widget.ScrollView(this).apply { isFillViewport = true }
@@ -86,10 +91,20 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("wake_name", e?.toString()?.trim().orEmpty()).apply() }
         })
         layout.addView(wakeInput)
+        val saveWakeBtn = Button(this).apply {
+            text = "ٹونی کا نام محفوظ کریں (SAVE WAKE NAME)"
+            setOnClickListener {
+                val wn = wakeInput.text.toString().trim()
+                userPrefs.edit().putString("wake_name", wn).apply()
+                prefs.edit().putString("wake_name", wn).apply()
+                val isFem = TonyVoiceStyle.autoSelectByName(this@MainActivity, wn)
+                val vLabel = if (wn.isEmpty()) "مردانہ آواز" else if (isFem) "خاتون کی آواز" else "مردانہ آواز"
+                Toast.makeText(this@MainActivity, if (wn.isEmpty()) "نام Tony سیٹ ہو گیا" else "نام $wn محفوظ ہو گیا ($vLabel لگ گئی)!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        layout.addView(saveWakeBtn)
         layout.addView(saveNameBtn)
         apiInputRef = apiInput
-        apiInput.setOnFocusChangeListener { _, f -> if (f && apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
-        apiInput.setOnClickListener { if (apiInput.text.isNullOrBlank() && System.currentTimeMillis() - lastKeyPage > 20000) openKeyPage() }
         val getKeyBtn = Button(this).apply {
             text = "Get Key (API Key حاصل کریں)"
             setOnClickListener { openKeyPage() }
@@ -122,7 +137,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
 
         val keepViews = listOf<android.view.View>(
-            userNameInput, wakeInput, saveNameBtn,
+            userNameInput, saveNameBtn, wakeInput, saveWakeBtn,
             apiInput, saveBtn, getKeyBtn,
             offlineSwitch
         )

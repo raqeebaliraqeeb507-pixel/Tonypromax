@@ -332,6 +332,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        TonySimMonitor.schedule(this)
         TonyVoiceStyle.init(this)
         TonyBubble.sync(this)
         TonyPower.setOn(this, true); TonyCall.start(this)
@@ -656,6 +657,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (simCmd(texts)) return
         if (featuresCmd(texts)) return
         if (voiceStyleCmd(texts)) return
         if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
@@ -1277,6 +1279,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (liveSimCmd(liveUser.toString())) return
             if (liveFeaturesCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
@@ -1435,6 +1438,25 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (System.currentTimeMillis() - featAt < 8000) return true
         featAt = System.currentTimeMillis()
         Thread { val r = TonyFeatures.reply(this, m); mainHandler.post { liveSleep.run(); speakSimple(r) } }.start()
+        return true
+    }
+
+    // ---- SIM package: how much data is left (added) ----
+    private var simAt = 0L
+
+    private fun simCmd(texts: List<String>): Boolean {
+        if (!TonySimMonitor.detect(texts)) return false
+        if (!isAwake && texts.none { findWake(it) != null }) return false
+        isAwake = true
+        Thread { val r = TonySimMonitor.answer(this); mainHandler.post { speakSimple(r) } }.start()
+        return true
+    }
+
+    private fun liveSimCmd(text: String): Boolean {
+        if (!TonySimMonitor.detect(listOf(text))) return false
+        if (System.currentTimeMillis() - simAt < 8000) return true
+        simAt = System.currentTimeMillis()
+        Thread { val r = TonySimMonitor.answer(this); mainHandler.post { liveSleep.run(); speakSimple(r) } }.start()
         return true
     }
 

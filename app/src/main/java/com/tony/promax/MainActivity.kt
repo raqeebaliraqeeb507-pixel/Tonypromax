@@ -151,6 +151,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onResume() {
+        TonySimMonitor.ensurePerms(this)
         super.onResume()
         TonyBubble.onResume(this)
         handler.post(updater)
