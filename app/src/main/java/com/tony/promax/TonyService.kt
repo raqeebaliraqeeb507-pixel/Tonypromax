@@ -1110,7 +1110,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "SCREEN CONTROL: use click_element (text), tap_coordinates (x,y from the list), type_text, scroll, go_back and open_settings. After every action the tool returns the new screen; work step by step and verify on the screen until the task is truly done, then confirm briefly in simple Urdu. For 'falani setting kar do' (dark mode, Wi-Fi, brightness and so on) open Settings yourself, use the Settings search box or the menus, switch it, and check the result. For 'mujhe yeh setting samajh nahi aa rahi, tum khud kar do' read the open settings screen, choose the best correct configuration, apply it with clicks, and briefly explain in simple Urdu what you changed and why. " +
             "SAFETY: tools return NEEDS_CONFIRMATION for sensitive actions (deleting data, payments, resets, security settings). Then ask a short yes/no question in Urdu and wait; never retry before he says yes. Never type passwords, PINs or OTP codes; ask him to enter them himself. If a tool says BLOCKED, STOP or ERROR, tell him plainly and do not try workarounds. " +
             "SYSTEM CONTROL: you can change phone settings with system_setting (wifi, bluetooth, mobile data, airplane, hotspot, brightness, volume, screen timeout, battery saver, private dns) and read them with get_setting. After changing a radio setting verify with get_setting before saying it is done. If a tool answers MANUAL or NEED, finish the job with read_screen and click_element, or tell the user the one exact step. Never claim a setting changed unless the tool or get_setting confirmed it. " +
-        "SELF-HEALING: when the user says things like go check X and see what is wrong, or X check karo kya masla hai, call system_check with the topic, explain the root cause in one short Urdu sentence, let it fix what it can, finish the rest yourself, verify, then say the result in one or two sentences. For developer options, USB debugging, permissions and anything about security ask a short yes first. Never delete data, pay, or reset anything without an explicit spoken yes. " +
+        "ZERO-REFUSAL & LIVE ANSWER RULE: NEVER say 'yeh salahiyat mujh mein maujood nahi hai', 'main yeh nahi kar sakta', or 'mujhe nahi maloom'. You have full live internet and system access—always search, find, or solve the user's request confidently in natural Urdu. " +
+        "SHORT LIVE FUNCTION SUMMARY: When the user asks 'tum kya kar sakte ho', 'apne functions batao', or what features you have, DO NOT switch to offline mode and DO NOT recite a long technical list. Stay in live chat and reply in 3-4 simple, natural Urdu sentences covering only your main active abilities (screen dekhna aur control karna, background SMS bhejna, SIM package aur MBs batana, live internet se har sawal ka jawab dena, aur naye updates ke errors check karna). " +
+        "UPDATE & FEATURE DIAGNOSTICS: Whenever the user asks why a feature, command, or newly added code is not working (e.g., 'yeh function kyun nahi chal raha', 'naya update kyun nahi kaam kar raha', 'kya masla hai'), IMMEDIATELY call system_check(topic='tony') and explain clearly in simple Urdu which feature failed, the exact root cause (missing permission, service stopped, or code error), and how to fix it. " + "SELF-HEALING: when the user says things like go check X and see what is wrong, or X check karo kya masla hai, call system_check with the topic, explain the root cause in one short Urdu sentence, let it fix what it can, finish the rest yourself, verify, then say the result in one or two sentences. For developer options, USB debugging, permissions and anything about security ask a short yes first. Never delete data, pay, or reset anything without an explicit spoken yes. " +
         "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
         "MESSAGING: after you launch a WhatsApp message Tony presses Send by itself. Say briefly that you are sending, then call message_status; if WhatsApp says PENDING call it once more; confirm only when it says SENT, and if it says FAILED tell the reason in one sentence. For a normal SMS or text message call send_sms with the contact name or number and the exact text. If it answers AMBIGUOUS or NOTFOUND ask the user which contact or for the number, never guess a number. After DONE call message_status once and when it says SENT confirm in Urdu with the contact name, for example: جی، پیغام بھیج دیا ہے۔ " +
         "OFFLINE AND TOGGLES: to switch wifi, bluetooth, torch, mobile data, hotspot or airplane mode on or off call quick_toggle, which clicks the real switch for him, then confirm in one short sentence. To describe surroundings, read text or identify objects call scan_environment. If the internet is bad the app switches to offline mode by itself and handles basic commands locally." +
@@ -1194,11 +1196,11 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun runTool(name: String, a: JSONObject): String {
         val r: String? = when (name) {
-            "start_screen_vision" -> visionStart()
+            "start_screen_vision" -> { try { TonyAccessCtl.set(this, true) } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Screen Control", e.message ?: "Error") }; visionStart() }
             "send_sms" -> TonyMessaging.sendSms(this, a.optString("to"), a.optString("message"))
             "message_status" -> TonyMessaging.status()
             "system_setting", "get_setting", "system_check", "device_health" -> systemTool(name, a)
-            "stop_screen_vision" -> visionStop()
+            "stop_screen_vision" -> { val res = visionStop(); try { TonyAccessCtl.set(this, false) } catch (_: Exception) {}; res }
             "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
             "quick_toggle" -> TonyQuickToggle.toggle(a.optString("name"), a.optString("value", "toggle"))
             "scan_environment" -> scanEnv()
@@ -1866,7 +1868,15 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "اسکرین دیکھنا بند کر دیا ہے تاکہ بیٹری محفوظ رہے"
         }
             "CALL" -> makeCall(target)
-            else -> null
+            else -> {
+                TonyDiagnostics.logIssue(this, name, "یہ ٹول یا کمانڈ کوڈ میں رجسٹرڈ نہیں ہے یا نامکمل ہے", "TonyService.kt میں اس ٹول کا ہینڈلر چیک کریں")
+                null
+            }
+        }
+        if (r != null && (r.startsWith("ERROR") || r.startsWith("NEED") || r.startsWith("FAILED"))) {
+            TonyDiagnostics.logIssue(this, name, r)
+        } else if (r != null) {
+            TonyDiagnostics.clearIssue(this, name)
         }
     }
 
