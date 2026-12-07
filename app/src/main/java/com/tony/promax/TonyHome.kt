@@ -81,7 +81,7 @@ object TonyHome {
 
         act.window.statusBarColor = Color.parseColor("#05080F")
         act.window.navigationBarColor = Color.parseColor("#05080F")
-        act.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        act.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
 
         val root = DrawerLayout(act)
         val content = FrameLayout(act)
@@ -104,7 +104,7 @@ object TonyHome {
         col.addView(orb, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val hint = TextView(act)
-        hint.text = "دائرے کو دبائیں = اسسٹنٹ آن   •   ☰ = سیٹنگز"
+        hint.text = "کیوب کو دبائیں = اسسٹنٹ آن   •   ☰ = سیٹنگز"
         hint.textSize = 12f
         hint.gravity = Gravity.CENTER
         hint.setTextColor(Color.parseColor("#7F93B8"))
@@ -322,24 +322,26 @@ object TonyHome {
         }
     }
 
-    // ---------- the rotating neon AI orb ----------
+    // ---------- 3D holographic layered cube & rotating orbital network (crash-free) ----------
     private class OrbView(c: Context) : View(c) {
         private val d = c.resources.displayMetrics.density
-        private val colors = intArrayOf(Color.parseColor("#00E5FF"), Color.parseColor("#2979FF"), Color.parseColor("#7C4DFF"),
-            Color.parseColor("#FF4081"), Color.parseColor("#FF9100"), Color.parseColor("#00E676"), Color.parseColor("#00E5FF"))
-        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-        private var sweep: SweepGradient? = null
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        private val path = android.graphics.Path()
         private var last = System.nanoTime()
-        private var a1 = 0f; private var a2 = 0f; private var a3 = 0f; private var ph = 0f
-        private var speed = 30f
+        private var orbitPhase = 0f
+        private var cubeBob = 0f
+        private var speed = 1.0f
         private var state = 0
         private var stateAt = 0L
         private var vis = true
 
-        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { sweep = SweepGradient(w / 2f, h / 2f, colors, null) }
-        override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); vis = v == VISIBLE; if (vis) postInvalidateOnAnimation() }
+        override fun onWindowVisibilityChanged(v: Int) {
+            super.onWindowVisibilityChanged(v)
+            vis = v == VISIBLE
+            if (vis) postInvalidateOnAnimation()
+        }
 
         private fun stateOf(): Int {
             val s = TonyService.liveStatus.trim()
@@ -352,71 +354,149 @@ object TonyHome {
             }
         }
 
+        private fun drawIsoSlab(cv: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, h: Float, fillTop: Int, fillSide: Int, edgeColor: Int) {
+            path.reset()
+            path.moveTo(cx, cy - ry)
+            path.lineTo(cx + rx, cy)
+            path.lineTo(cx, cy + ry)
+            path.lineTo(cx - rx, cy)
+            path.close()
+            fillPaint.color = fillTop
+            cv.drawPath(path, fillPaint)
+            strokePaint.color = edgeColor
+            strokePaint.strokeWidth = 1.4f * d
+            cv.drawPath(path, strokePaint)
+
+            path.reset()
+            path.moveTo(cx - rx, cy)
+            path.lineTo(cx, cy + ry)
+            path.lineTo(cx, cy + ry + h)
+            path.lineTo(cx - rx, cy + h)
+            path.close()
+            fillPaint.color = fillSide
+            cv.drawPath(path, fillPaint)
+            cv.drawPath(path, strokePaint)
+
+            path.reset()
+            path.moveTo(cx + rx, cy)
+            path.lineTo(cx, cy + ry)
+            path.lineTo(cx, cy + ry + h)
+            path.lineTo(cx + rx, cy + h)
+            path.close()
+            fillPaint.color = fillSide
+            cv.drawPath(path, fillPaint)
+            cv.drawPath(path, strokePaint)
+        }
+
         override fun onDraw(cv: Canvas) {
+            if (width <= 10 || height <= 10) return
             val now = System.nanoTime()
             val dt = min(0.05f, (now - last) / 1e9f)
             last = now
             if (now - stateAt > 250_000_000L) { state = stateOf(); stateAt = now }
-            val target = when (state) { 1 -> 110f; 2 -> 150f; 3 -> 210f; 4 -> 8f; else -> 32f }
-            val amp = when (state) { 1 -> 0.07f; 2 -> 0.05f; 3 -> 0.11f; 4 -> 0.015f; else -> 0.035f }
-            val freq = when (state) { 1 -> 1.6f; 2 -> 1.2f; 3 -> 3.2f; 4 -> 0.3f; else -> 0.55f }
-            speed += (target - speed) * min(1f, dt * 3f)
-            a1 += speed * dt; a2 -= speed * 0.7f * dt; a3 += speed * 1.7f * dt
-            ph += dt * freq * (2f * PI.toFloat())
-            val pulse = 1f + amp * sin(ph)
-            val dim = if (state == 4) 0.35f else 1f
-            val cx = width / 2f; val cy = height / 2f
-            val R = min(width, height) / 2f * 0.94f
-            // ambient glow
-            fill.shader = RadialGradient(cx, cy, R * 1.12f, intArrayOf(Color.argb((110 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 124, 77, 255), 0), floatArrayOf(0.55f, 0.82f, 1f), Shader.TileMode.CLAMP)
-            cv.drawCircle(cx, cy, R * 1.12f, fill)
-            fill.shader = null
-            ring.shader = sweep
-            ring.alpha = (255 * dim).toInt()
-            // outer segmented ring
-            ring.strokeWidth = 5f * d
-            ring.pathEffect = DashPathEffect(floatArrayOf(34f * d, 12f * d), 0f)
-            cv.save(); cv.rotate(a1, cx, cy)
-            cv.drawCircle(cx, cy, R * 0.96f * pulse, ring)
-            cv.restore()
-            // middle ring, opposite direction
-            ring.strokeWidth = 3.2f * d
-            ring.pathEffect = DashPathEffect(floatArrayOf(90f * d, 18f * d, 8f * d, 18f * d), 0f)
-            cv.save(); cv.rotate(a2, cx, cy)
-            cv.drawCircle(cx, cy, R * 0.80f, ring)
-            cv.restore()
-            // inner fast ring
-            ring.strokeWidth = 2f * d
-            ring.pathEffect = DashPathEffect(floatArrayOf(10f * d, 8f * d), 0f)
-            cv.save(); cv.rotate(a3, cx, cy)
-            cv.drawCircle(cx, cy, R * 0.64f, ring)
-            cv.restore()
-            // thinking spinner arc
-            if (state == 2) {
-                ring.pathEffect = null; ring.strokeWidth = 6f * d
-                cv.save(); cv.rotate(a3 * 1.4f, cx, cy)
-                cv.drawArc(RectF(cx - R * 0.52f, cy - R * 0.52f, cx + R * 0.52f, cy + R * 0.52f), 0f, 110f, false, ring)
+
+            val targetSpeed = when (state) { 1 -> 2.4f; 2 -> 3.2f; 3 -> 4.2f; 4 -> 0.35f; else -> 1.1f }
+            speed += (targetSpeed - speed) * min(1f, dt * 3f)
+            orbitPhase += dt * speed
+            cubeBob += dt * (1.8f + speed * 0.5f)
+
+            val cx = width / 2f
+            val cy = height / 2f
+            val R = (min(width, height) / 2f * 0.88f).coerceAtLeast(40f * d)
+            val dim = if (state == 4) 0.45f else 1.0f
+
+            val accent = when (state) {
+                1 -> Color.parseColor("#00E676")
+                2 -> Color.parseColor("#FFAB00")
+                3 -> Color.parseColor("#00E5FF")
+                4 -> Color.parseColor("#546E7A")
+                else -> Color.parseColor("#29B6F6")
+            }
+
+            // 1. گرد گھومتے ہوئے 4 ایٹمی مدار اور سگنل نوڈز
+            val angles = floatArrayOf(0f, 45f, 90f, 135f)
+            val nodeColors = intArrayOf(
+                Color.parseColor("#00E5FF"),
+                Color.parseColor("#00E676"),
+                Color.parseColor("#448AFF"),
+                Color.parseColor("#FFD740")
+            )
+            for (idx in angles.indices) {
+                val tilt = angles[idx] + orbitPhase * (if (idx % 2 == 0) 14f else -11f)
+                cv.save()
+                cv.rotate(tilt, cx, cy)
+                val rx = R * 0.96f
+                val ry = R * 0.44f
+                strokePaint.color = if (idx % 2 == 0) Color.parseColor("#00E5FF") else Color.parseColor("#3D5AFE")
+                strokePaint.alpha = (130 * dim).toInt()
+                strokePaint.strokeWidth = 1.5f * d
+                cv.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), strokePaint)
+
+                for (n in 0..1) {
+                    val theta = orbitPhase * (1.4f + idx * 0.2f) + n * PI.toFloat() + idx
+                    val nx = cx + rx * kotlin.math.cos(theta)
+                    val ny = cy + ry * sin(theta)
+                    val nc = nodeColors[(idx + n) % nodeColors.size]
+                    fillPaint.color = nc
+                    fillPaint.alpha = (80 * dim).toInt()
+                    cv.drawCircle(nx, ny, 7.5f * d, fillPaint)
+                    fillPaint.alpha = (255 * dim).toInt()
+                    cv.drawCircle(nx, ny, 3.6f * d, fillPaint)
+                    fillPaint.color = Color.WHITE
+                    cv.drawCircle(nx, ny, 1.5f * d, fillPaint)
+                }
                 cv.restore()
             }
-            ring.pathEffect = null; ring.shader = null
-            // tick marks
-            ring.color = Color.argb((110 * dim).toInt(), 140, 240, 255); ring.strokeWidth = 1.6f * d
-            cv.save(); cv.rotate(a1 * 0.25f, cx, cy)
-            for (i in 0 until 60) {
-                val len = if (i % 5 == 0) 9f * d else 4f * d
-                cv.drawLine(cx, cy - R * 0.90f, cx, cy - R * 0.90f + len, ring)
-                cv.rotate(6f, cx, cy)
-            }
-            cv.restore()
-            // glowing core
-            val cr = R * 0.46f * pulse
-            fill.shader = RadialGradient(cx, cy, cr, intArrayOf(Color.argb((250 * dim).toInt(), 255, 255, 255), Color.argb((190 * dim).toInt(), 0, 229, 255), Color.argb((60 * dim).toInt(), 41, 121, 255), 0), floatArrayOf(0f, 0.35f, 0.75f, 1f), Shader.TileMode.CLAMP)
-            cv.drawCircle(cx, cy, cr, fill)
-            fill.shader = null
-            txt.textSize = R * 0.26f
-            txt.alpha = (255 * dim).toInt()
-            txt.setShadowLayer(14f, 0f, 0f, Color.parseColor("#00E5FF"))
-            cv.drawText("TONY", cx, cy + R * 0.09f, txt)
+
+            // 2. درمیان میں تیرتا ہوا 3D شفاف سائبر کیوب
+            val floatY = sin(cubeBob) * 3.5f * d
+            val sx = R * 0.46f
+            val sy = R * 0.25f
+            val slabH = R * 0.13f
+            val gap = R * 0.17f
+
+            drawIsoSlab(
+                cv, cx, cy + gap + floatY * 0.6f, sx, sy, slabH,
+                Color.argb((95 * dim).toInt(), 20, 60, 110),
+                Color.argb((125 * dim).toInt(), 10, 35, 75),
+                Color.argb((180 * dim).toInt(), 80, 200, 255)
+            )
+
+            drawIsoSlab(
+                cv, cx, cy + floatY, sx * 0.94f, sy * 0.94f, slabH * 0.9f,
+                Color.argb((130 * dim).toInt(), 0, 180, 230),
+                Color.argb((150 * dim).toInt(), 0, 110, 170),
+                accent
+            )
+
+            strokePaint.color = Color.WHITE
+            strokePaint.alpha = (190 * dim).toInt()
+            strokePaint.strokeWidth = 1.3f * d
+            val barShift = ((orbitPhase * 12f) % (sx * 0.5f))
+            cv.drawLine(cx - sx * 0.65f, cy + floatY + slabH * 0.45f, cx - sx * 0.25f + barShift * 0.3f, cy + sy * 0.4f + floatY + slabH * 0.45f, strokePaint)
+            cv.drawLine(cx + sx * 0.25f, cy + sy * 0.4f + floatY + slabH * 0.45f, cx + sx * 0.65f - barShift * 0.3f, cy + floatY + slabH * 0.45f, strokePaint)
+
+            drawIsoSlab(
+                cv, cx, cy - gap + floatY * 1.3f, sx, sy, slabH,
+                Color.argb((115 * dim).toInt(), 100, 220, 255),
+                Color.argb((135 * dim).toInt(), 30, 90, 150),
+                Color.argb((230 * dim).toInt(), 160, 240, 255)
+            )
+
+            path.reset()
+            val irx = sx * 0.52f; val iry = sy * 0.52f
+            val topY = cy - gap + floatY * 1.3f
+            path.moveTo(cx, topY - iry); path.lineTo(cx + irx, topY); path.lineTo(cx, topY + iry); path.lineTo(cx - irx, topY); path.close()
+            fillPaint.color = Color.argb((170 * dim).toInt(), 5, 15, 35)
+            cv.drawPath(path, fillPaint)
+            strokePaint.color = accent
+            cv.drawPath(path, strokePaint)
+
+            txtPaint.textSize = (R * 0.16f).coerceAtLeast(11f * d)
+            txtPaint.alpha = (230 * dim).toInt()
+            txtPaint.setShadowLayer(10f, 0f, 0f, accent)
+            cv.drawText("TONY AI", cx, cy + R * 0.86f, txtPaint)
+
             if (vis) postInvalidateOnAnimation()
         }
     }
