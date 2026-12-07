@@ -332,6 +332,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
         TonyVoiceStyle.init(this)
         TonyBubble.sync(this)
@@ -1476,6 +1477,24 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         simAt = System.currentTimeMillis()
         Thread { val r = TonySimMonitor.answer(this); mainHandler.post { liveSleep.run(); speakSimple(r) } }.start()
         return true
+    }
+
+    // ---- Live Connect button / typed chat from the drawer (added) ----
+    private fun liveFromUi(intent: Intent) {
+        val disconnect = intent.action == "com.tony.promax.LIVE_DISCONNECT"
+        val txt = (intent.getStringExtra("text") ?: "").trim()
+        mainHandler.postDelayed({
+            try {
+                if (disconnect) {
+                    if (liveActive) stopLive()
+                    setStatus("لائیو بند کر دیا")
+                } else if (inCall || !canLive()) {
+                    setStatus("لائیو شروع نہیں ہو سکا؛ API key اور اجازتیں چیک کریں")
+                } else {
+                    if (liveActive) { if (txt.isNotEmpty()) live?.sendText(txt) } else startLive(txt)
+                }
+            } catch (e: Exception) { }
+        }, 1200L)
     }
 
     private fun speakSimple(text: String) {
