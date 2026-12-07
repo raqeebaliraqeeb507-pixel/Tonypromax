@@ -37,7 +37,7 @@ object TonySimMonitor {
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    class Pkg(val mb: Double, val minutes: String?, val days: Int)
+    class Pkg(val mb: Double, val minutes: String?, val days: Int, val name: String? = null)
 
     // ---------------- SMS parsing ----------------
     private val ACT = Regex("(activated|subscribed|successfully|congratulations|فعال\\s*ہو|ایکٹیو\\s*ہو|لگ\\s*گیا|مبارک|सक्रिय)")
@@ -86,7 +86,16 @@ object TonySimMonitor {
             MONTHLY.containsMatchIn(t) -> 30
             else -> 0
         }
-        return Pkg(best, minutes, days)
+        return Pkg(best, minutes, days, pkgName(body))
+    }
+
+    private val NAME2 = Regex("(?i)your\\s+([A-Za-z0-9 +]{3,40}?)\\s+(?:has been|is)\\s+(?:successfully\\s+)?activated")
+    private val NAME1 = Regex("(?i)(?:subscribed to|subscribed|activated)\\s*(?:the\\s+|to\\s+)?([A-Za-z0-9 +]{3,40}?)(?=[.,!]| has| is| valid|$)")
+
+    private fun pkgName(body: String): String? {
+        val s = body.replace(Regex("\\s+"), " ")
+        val n = (NAME2.find(s) ?: NAME1.find(s))?.groupValues?.get(1)?.trim() ?: return null
+        return if (n.length >= 3 && n.any { it.isLetter() }) n else null
     }
 
     // ---------------- balance / load SMS ----------------
@@ -206,7 +215,7 @@ object TonySimMonitor {
             var mask = 0
             for (i in LEVELS.indices) if (LEVELS[i].toLong() * GB >= total) mask = mask or (1 shl i)
             p(c).edit().putLong("total", total).putLong("used", 0L).putLong("last", counter())
-                .putInt("announced", mask).putString("minutes", k.minutes ?: "").putInt("days", k.days)
+                .putInt("announced", mask).putString("name", k.name ?: "").putString("minutes", k.minutes ?: "").putInt("days", k.days)
                 .putLong("when", System.currentTimeMillis()).apply()
         }
         schedule(c)
@@ -217,8 +226,47 @@ object TonySimMonitor {
         val k = askKind
         askKind = 0
         val parts = ArrayList<String>()
-        if (k == 0 || (k and 1) != 0) parts.add(dataAnswer(c))
+        if ((k and 4) != 0) parts.add(pkgAnswer(c))
+        else if (k == 0 || (k and 1) != 0) parts.add(dataAnswer(c))
         if ((k and 2) != 0) parts.add(balAnswer(c))
+        return parts.joinToString(" ")
+    }
+
+    private val MONTHS_UR = arrayOf("جنوری", "فروری", "مارچ", "اپریل", "مئی", "جون", "جولائی", "اگست", "ستمبر", "اکتوبر", "نومبر", "دسمبر")
+
+    /** which package is active, size, data left, minutes and expiry – from the recorded activation SMS */
+    private fun pkgAnswer(c: Context): String {
+        val sp = p(c)
+        val total = sp.getLong("total", 0L)
+        if (total <= 0L) return "سر، ابھی میرے پاس کسی پیکج کا ریکارڈ نہیں ہے۔ جب پیکج کا پیغام آئے گا تو میں خود ریکارڈ شروع کر دوں گا۔"
+        update(c)
+        val name = sp.getString("name", "") ?: ""
+        val mins = sp.getString("minutes", "") ?: ""
+        val days = sp.getInt("days", 0)
+        val at = sp.getLong("when", 0L)
+        val sb = StringBuilder("سر، ")
+        if (name.isNotEmpty()) sb.append("آپ کا ").append(name).append(" پیکج لگا ہوا ہے۔ ") else sb.append("آپ کا پیکج لگا ہوا ہے۔ ")
+        sb.append("اس میں ").append(sizeText(total.toDouble() / MB)).append(" ڈیٹا تھا، ")
+        val r = remaining(c)
+        if (r <= 0L) sb.append("جو اب ختم ہو چکا ہے۔ ") else sb.append("اور تقریباً ").append(remText(r)).append(" باقی ہے۔ ")
+        if (mins.isNotEmpty()) sb.append("اس میں ").append(mins).append(" منٹ تھے۔ ")
+        if (days > 0 && at > 0L) {
+            val exp = at + days * 86400000L
+            val left = Math.ceil((exp - System.currentTimeMillis()) / 86400000.0).toInt()
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = exp
+            val ds = cal.get(java.util.Calendar.DAY_OF_MONTH).toString() + " " + MONTHS_UR[cal.get(java.util.Calendar.MONTH)]
+            if (left > 0) sb.append("یہ ").append(ds).append(" تک چلے گا، یعنی تقریباً ").append(left).append(" دن باقی ہیں۔")
+            else sb.append("اس کی مدت ").append(ds).append(" کو ختم ہو چکی ہوگی۔")
+        } else sb.append("مدت کا مجھے پیغام سے پتا نہیں چلا۔")
+        return sb.toString()
+    }
+
+    /** package + balance in one answer (used by the Live tool sim_status) */
+    fun status(c: Context): String {
+        val parts = ArrayList<String>()
+        parts.add(pkgAnswer(c))
+        if (p(c).contains("bal100")) parts.add(balAnswer(c))
         return parts.joinToString(" ")
     }
 
@@ -294,8 +342,8 @@ object TonySimMonitor {
             if (bal != null) saveBalance(c, bal)
             val say: String? = if (k != null) { activate(c, k); summary(k) } else if (mo != null && mo.loaded != null) loadSummary(mo) else null
             if (say == null) { fin(); return }
-            ui.postDelayed({ fin() }, 9000L)
-            speak(c, say, fin)
+            ui.postDelayed({ fin() }, 9500L)
+            speak(c, say, fin, 2500L)
         } catch (e: Exception) { fin() }
     }
 
@@ -311,6 +359,8 @@ object TonySimMonitor {
 
     private val BALW = Regex("(بیلنس|بیلینس|balance|\\bbal\\b|credit|کریڈٹ|बैलेंस|پیسے|paise|paisay|rupay|रुपये|روپے)")
     private val TELL = Regex("(بتا|سنا|batao|bata|बता|check|چیک|what|kya|کیا)")
+    private val PKGW = Regex("(पैकेज|پیکج|package|pakage|pkg|पैक)")
+    private val PKGQ = Regex("(कौन|कौनसा|कौन सा|کون|کونسا|کونسی|kaun|which|लगा|لگا|active|एक्टिव|ایکٹو|कब तक|کب تک|कितनी देर|کتنی دیر|चलेगा|چلے گا|valid|expiry|मियाद|مدت|वैलिडिटी|ویلیڈیٹی)")
     @Volatile private var askKind = 0
 
     /** true for "how much data / balance is left"; the kind is remembered for answer() */
@@ -319,7 +369,8 @@ object TonySimMonitor {
             val t = x.lowercase().replace(Regex("[\\p{P}\\u200c\\u200d]"), " ").replace(Regex("\\s+"), " ").trim()
             val d = ASK.containsMatchIn(t) && DATA.containsMatchIn(t)
             val b = BALW.containsMatchIn(t) && (ASK.containsMatchIn(t) || TELL.containsMatchIn(t))
-            if (d || b) { askKind = (if (d) 1 else 0) or (if (b) 2 else 0); return true }
+            val k = PKGW.containsMatchIn(t) && PKGQ.containsMatchIn(t)
+            if (d || b || k) { askKind = (if (d) 1 else 0) or (if (b) 2 else 0) or (if (k) 4 else 0); return true }
         }
         return false
     }
@@ -338,8 +389,9 @@ object TonySimMonitor {
     }
 
     // ---------------- own TTS (works without TonyService) ----------------
-    fun speak(c: Context, text: String, done: (() -> Unit)?) {
+    fun speak(c: Context, text: String, done: (() -> Unit)?, delayMs: Long = 0L) {
         val app = c.applicationContext
+        val t0 = System.currentTimeMillis()
         ui.post {
             val holder = arrayOfNulls<TextToSpeech>(1)
             var finished = false
@@ -363,10 +415,11 @@ object TonySimMonitor {
                             @Deprecated("Deprecated in Java")
                             override fun onError(id: String?) { ui.post { fin() } }
                         })
-                        t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sim")
+                        val wait = maxOf(0L, delayMs - (System.currentTimeMillis() - t0))
+                        ui.postDelayed({ try { t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sim") } catch (e: Exception) { fin() } }, wait)
                     } else ui.post { fin() }
                 }
-                ui.postDelayed({ fin() }, 30000L)
+                ui.postDelayed({ fin() }, 30000L + delayMs)
             } catch (e: Exception) { fin() }
         }
     }

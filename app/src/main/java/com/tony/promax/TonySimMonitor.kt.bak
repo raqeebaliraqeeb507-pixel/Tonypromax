@@ -22,7 +22,8 @@ import java.util.Locale
  *  - TonySmsBootReceiver (manifest, priority 999) gets the activation SMS, parses it and speaks a short Urdu summary with its own TextToSpeech.
  *  - Mobile data usage is counted with TrafficStats (persisted in prefs "TonySim"), checked every ~15 min by an alarm and on every question.
  *  - Spoken alerts when remaining data first drops to 15 / 10 / 5 / 1 GB, and when it is finished.
- * Numbers come from the phone's own counter, so they are an estimate (all apps, all SIMs), not the operator's balance.
+ *  - Balance / load SMS ("Rs. 100 loaded, new balance Rs. 88.50") is spoken in Urdu and the last balance is remembered.
+ * Data numbers come from the phone's own counter (estimate, all apps, all SIMs); balance is the figure from the last SMS received.
  */
 object TonySimMonitor {
     private const val PREFS = "TonySim"
@@ -86,6 +87,64 @@ object TonySimMonitor {
             else -> 0
         }
         return Pkg(best, minutes, days)
+    }
+
+    // ---------------- balance / load SMS ----------------
+    class Money(val loaded: Double?, val balance: Double?)
+
+    private val RS = Regex("(?:(?<![a-z])(?:rs\\.?|pkr|rupees?|روپے|روپیہ)\\s*(\\d{1,6}(?:\\.\\d{1,2})?)|(\\d{1,6}(?:\\.\\d{1,2})?)\\s*(?:(?<![a-z])rs\\b|pkr|rupees?|روپے|روپیہ))")
+    private val LOADW = Regex("(loaded|load|credited|recharged|top-?up|لوڈ|ریچارج\\s*ہو|ریچارج\\s*کامیاب|ری\\s*چارج\\s*ہو)")
+    private val BALKW = Regex("(balance|\\bbal\\b|credit(?!ed)|بیلنس|بیلینس|کریڈٹ)")
+    private val NOMONEY = Regex("(to\\s+(load|recharge)|(load|recharge)\\s+now|لوڈ\\s*کریں|ریچارج\\s*کریں|eligible|jazzcash|easypaisa|wallet|transaction|\\btid\\b|ibft|bank|\\bfrom\\s+\\+?\\d{10,}|deduct|debit|\\bcharged|unsuccessful|failed|insufficient|ناکام|کٹ)")
+
+    /** loaded amount and/or balance found in a SMS; null when there is no money figure at all */
+    fun parseMoney(sender: String, body: String): Money? {
+        if (PERSONAL.matches(sender.trim())) return null
+        val t = norm(body)
+        val ms = RS.findAll(t).toList()
+        if (ms.isEmpty()) return null
+        var loaded: Double? = null
+        var bal: Double? = null
+        val blocked = NOMONEY.containsMatchIn(t)
+        for (i in ms.indices) {
+            val m = ms[i]
+            val v = (m.groups[1]?.value ?: m.groups[2]?.value)?.toDoubleOrNull() ?: continue
+            val prevEnd = if (i > 0) ms[i - 1].range.last + 1 else 0
+            val nextStart = if (i + 1 < ms.size) ms[i + 1].range.first else t.length
+            val before = t.substring(maxOf(prevEnd, m.range.first - 22), m.range.first)
+            val after = t.substring(m.range.last + 1, minOf(nextStart, m.range.last + 1 + 22))
+            val bAfter = BALKW.find(after)
+            val lAfter = LOADW.find(after)
+            val isBal = BALKW.containsMatchIn(before)
+            val isLoad = !isBal && (LOADW.containsMatchIn(before) || (lAfter != null && (bAfter == null || lAfter.range.first < bAfter.range.first)))
+            if (isLoad) { if (loaded == null && !blocked) loaded = v }
+            else if (isBal || bAfter != null) bal = v
+        }
+        if (loaded == null && bal == null) return null
+        return Money(loaded, bal)
+    }
+
+    private fun money(d: Double): String =
+        if (d == Math.floor(d)) d.toInt().toString() else String.format(Locale.US, "%.2f", d)
+
+    fun loadSummary(m: Money): String {
+        val l = m.loaded ?: return ""
+        val b = m.balance
+        return if (b != null) "سر، آپ کی سم پر ابھی " + money(l) + " روپے کا لوڈ ہو گیا ہے، اور اب آپ کا کل بیلنس " + money(b) + " روپے ہو گیا ہے۔"
+        else "سر، آپ کی سم پر ابھی " + money(l) + " روپے کا لوڈ ہو گیا ہے۔"
+    }
+
+    private fun saveBalance(c: Context, b: Double) {
+        p(c).edit().putLong("bal100", Math.round(b * 100.0)).putLong("balAt", System.currentTimeMillis()).apply()
+    }
+
+    private fun balAnswer(c: Context): String {
+        val sp = p(c)
+        if (!sp.contains("bal100")) return "سر، ابھی مجھے بیلنس کا کوئی پیغام نہیں ملا۔ جیسے ہی کمپنی کا بیلنس یا لوڈ کا پیغام آئے گا میں بتا دوں گا۔"
+        val b = sp.getLong("bal100", 0L) / 100.0
+        val days = (System.currentTimeMillis() - sp.getLong("balAt", 0L)) / 86400000L
+        val old = if (days >= 1L) " یہ $days دن پرانا پیغام ہے، اس کے بعد کی کٹوتی شامل نہیں۔" else ""
+        return "سر، آخری پیغام کے مطابق آپ کا بیلنس " + money(b) + " روپے ہے۔$old"
     }
 
     private fun num(d: Double): String =
@@ -155,6 +214,15 @@ object TonySimMonitor {
 
     /** the exact spoken answer to "how much data is left" – works offline */
     fun answer(c: Context): String {
+        val k = askKind
+        askKind = 0
+        val parts = ArrayList<String>()
+        if (k == 0 || (k and 1) != 0) parts.add(dataAnswer(c))
+        if ((k and 2) != 0) parts.add(balAnswer(c))
+        return parts.joinToString(" ")
+    }
+
+    private fun dataAnswer(c: Context): String {
         if (p(c).getLong("total", 0L) <= 0L) return "سر، ابھی میرے پاس کسی پیکج کا ریکارڈ نہیں ہے۔ جب پیکج کا پیغام آئے گا تو میں خود ریکارڈ شروع کر دوں گا۔"
         update(c)
         val r = remaining(c)
@@ -214,15 +282,20 @@ object TonySimMonitor {
             val sender = msgs[0].originatingAddress ?: ""
             val body = StringBuilder()
             for (m in msgs) body.append(m.messageBody ?: "")
-            val k = parse(sender, body.toString())
-            if (k == null) { fin(); return }
-            val key = (sender + body).hashCode()
+            val txt = body.toString()
+            val k = parse(sender, txt)
+            val mo = parseMoney(sender, txt)
+            if (k == null && (mo == null || (mo.loaded == null && mo.balance == null))) { fin(); return }
+            val key = (sender + txt).hashCode()
             val sp = p(c)
             if (sp.getInt("lastKey", 0) == key && System.currentTimeMillis() - sp.getLong("lastKeyAt", 0L) < 60000L) { fin(); return }
             sp.edit().putInt("lastKey", key).putLong("lastKeyAt", System.currentTimeMillis()).apply()
-            activate(c, k)
+            val bal = mo?.balance
+            if (bal != null) saveBalance(c, bal)
+            val say: String? = if (k != null) { activate(c, k); summary(k) } else if (mo != null && mo.loaded != null) loadSummary(mo) else null
+            if (say == null) { fin(); return }
             ui.postDelayed({ fin() }, 9000L)
-            speak(c, summary(k), fin)
+            speak(c, say, fin)
         } catch (e: Exception) { fin() }
     }
 
@@ -236,10 +309,17 @@ object TonySimMonitor {
     private val ASK = Regex("(کتنا|کتنے|کتنی|kitn|कित|how much|how many|remaining|left|باقی|بچا|بچے|بچی|bach|बच|बाकी|शेष)")
     private val DATA = Regex("(ڈیٹا|ڈاٹا|data|انٹرنیٹ|internet|ایم بی|جی بی|\\bmbs?\\b|\\bgbs?\\b|डेटा|इंटरनेट|एमबी|जीबी|پیکج|package|पैकेज)")
 
+    private val BALW = Regex("(بیلنس|بیلینس|balance|\\bbal\\b|credit|کریڈٹ|बैलेंस|پیسے|paise|paisay|rupay|रुपये|روپے)")
+    private val TELL = Regex("(بتا|سنا|batao|bata|बता|check|چیک|what|kya|کیا)")
+    @Volatile private var askKind = 0
+
+    /** true for "how much data / balance is left"; the kind is remembered for answer() */
     fun detect(texts: List<String>): Boolean {
         for (x in texts) {
             val t = x.lowercase().replace(Regex("[\\p{P}\\u200c\\u200d]"), " ").replace(Regex("\\s+"), " ").trim()
-            if (ASK.containsMatchIn(t) && DATA.containsMatchIn(t)) return true
+            val d = ASK.containsMatchIn(t) && DATA.containsMatchIn(t)
+            val b = BALW.containsMatchIn(t) && (ASK.containsMatchIn(t) || TELL.containsMatchIn(t))
+            if (d || b) { askKind = (if (d) 1 else 0) or (if (b) 2 else 0); return true }
         }
         return false
     }

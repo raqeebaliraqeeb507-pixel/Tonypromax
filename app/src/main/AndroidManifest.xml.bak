@@ -46,6 +46,9 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
         <uses-permission android:name="android.permission.READ_CALL_LOG"/>
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
+        <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application android:roundIcon="@mipmap/tony_pro" android:icon="@mipmap/tony_pro"
         android:allowBackup="true"
         android:label="Tony Pro Max"
@@ -86,5 +89,16 @@
             android:name="android.accessibilityservice"
             android:resource="@xml/tony_access_config"/>
     </service>
-</application>
+        <receiver android:name="com.tony.promax.TonySmsBootReceiver" android:enabled="true" android:exported="true">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <receiver android:name="com.tony.promax.TonySimTickReceiver" android:enabled="true" android:exported="false"/>
+    </application>
 </manifest>

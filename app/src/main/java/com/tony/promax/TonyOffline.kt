@@ -317,6 +317,7 @@ object TonyOffline {
     private fun short(r: String): String = if (r.length > 4000) r.take(4000) else r
 
     private fun route(t: String): String? {
+        TonyAccessCtl.detect(listOf(t))?.let { return TonyAccessCtl.set(ctx, it) }
         if (TonySimMonitor.detect(listOf(t))) return TonySimMonitor.answer(ctx)
         TonyFeatures.detect(listOf(t))?.let { return TonyFeatures.reply(ctx, it) }
         TonyVoiceStyle.detect(listOf(t))?.let { TonyVoiceStyle.set(ctx, it); return TonyVoiceStyle.confirm(it) }
