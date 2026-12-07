@@ -47,9 +47,8 @@ object TonyDiagnostics {
 
     fun reportUrdu(ctx: Context): String {
         val issues = mutableListOf<String>()
-        // Live permission & service checks
         if (!TonyAccessCtl.canWrite(ctx)) {
-            issues.add("1. آٹو اسکرین کنٹرول (Accessibility Auto-Toggle): کوڈ موجود ہے لیکن WRITE_SECURE_SETTINGS کی اجازت نہیں ملی۔ حل: Termux یا ADB سے 'adb shell pm grant com.tony.promax android.permission.WRITE_SECURE_SETTINGS' چلائیں۔")
+            issues.add("1. آٹو اسکرین کنٹرول: کوڈ موجود ہے لیکن WRITE_SECURE_SETTINGS کی اجازت نہیں ملی۔ حل: Termux یا ADB سے 'adb shell pm grant com.tony.promax android.permission.WRITE_SECURE_SETTINGS' چلائیں۔")
         }
         if (ctx.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             issues.add("2. پسِ پردہ SMS بھیجنا: فیچر موجود ہے لیکن SEND_SMS کی اجازت بند ہے۔ ایپ کی Settings > Permissions میں جا کر SMS آن کریں۔")
@@ -59,7 +58,6 @@ object TonyDiagnostics {
             issues.add("3. سم پیکج اور لوڈ الرٹ (0.5s): کوڈ موجود ہے لیکن READ_SMS یا RECEIVE_SMS کی اجازت نہیں ہے۔")
         }
 
-        // Check saved runtime/update failures
         try {
             val sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             val arr = JSONArray(sp.getString(KEY_LOGS, "[]") ?: "[]")
@@ -69,16 +67,14 @@ object TonyDiagnostics {
                 val rsn = o.optString("reason")
                 val fix = o.optString("fix")
                 val tm = o.optString("time")
-                issues.add("• ماڈیول '$mod' ($tm): یہ فیچر موجود ہے لیکن اس وجہ سے نہیں چل رہا -> $rsn ${if (fix.isNotEmpty()) "| حل: $fix" else ""}")
+                issues.add("• ماڈیول '$mod' ($tm): فیچر موجود ہے لیکن اس وجہ سے نہیں چل رہا -> $rsn ${if (fix.isNotEmpty()) "| حل: $fix" else ""}")
             }
         } catch (_: Exception) {}
 
         return if (issues.isEmpty()) {
             "سر، ٹونی پرو میکس کے تمام فیچرز اور اپڈیٹس بالکل ٹھیک کام کر رہے ہیں، کوئی رکاوٹ یا ایرر نہیں ملا۔"
         } else {
-            "سر، آپ نے جو فیچرز یا کوڈ اپڈیٹ کیے تھے ان میں یہ مسائل پائے گئے ہیں:
-" + issues.joinToString("
-")
+            "سر، آپ نے جو فیچرز یا کوڈ اپڈیٹ کیے تھے ان میں یہ مسائل پائے گئے ہیں:\n" + issues.joinToString("\n")
         }
     }
 }
