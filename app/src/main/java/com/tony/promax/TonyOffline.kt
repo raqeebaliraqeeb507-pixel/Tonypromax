@@ -231,8 +231,8 @@ object TonyOffline {
 
     private fun wakeRegex(): Regex {
         val raw = ctx.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
-        val names = if (raw.length >= 2) Regex.escape(raw.lowercase())
-            else "tony|toni|tonny|ٹونی|ٹوني|ٹانی|टोनी|टॉनी|टोणी"
+        val baseNames = "tony|toni|tonny|ٹونی|ٹوني|ٹانی|टोनी|टॉनी|टोणी"
+        val names = if (raw.length >= 2) Regex.escape(raw.lowercase()) + "|" + baseNames else baseNames
         return Regex("(" + names + ")")
     }
 

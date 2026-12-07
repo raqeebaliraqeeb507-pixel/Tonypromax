@@ -633,9 +633,16 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return Regex("(?<![\\p{L}])(" + names + ")(?![\\p{L}])")
     }
     private fun findWake(t: String): MatchResult? {
+        // 1. "بات سنو ٹونی" والا پرانا طریقہ ہمیشہ چلتا رہے
+        findWakeLegacy(t)?.let { return it }
+        // 2. اگر باکس میں کوئی نیا نام (مثلاً احمد) رکھا ہے تو صرف وہ ایک لفظ کہنے پر بھی فوراً ایکٹیو ہو جائے
         val raw = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
-        if (raw.length < 2) findWakeLegacy(t)?.let { return it }
-        return TonyWake.find(t, raw)
+        if (raw.length >= 2) {
+            TonyWake.find(t, raw)?.let { return it }
+            val esc = Regex.escape(raw.lowercase())
+            Regex("(?<![\\p{L}])($esc)(?![\\p{L}])", RegexOption.IGNORE_CASE).find(t)?.let { return it }
+        }
+        return null
     }
 
 
