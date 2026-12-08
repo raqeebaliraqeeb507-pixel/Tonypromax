@@ -158,8 +158,8 @@ object TonyMessaging {
     fun sendSms(ctx: Context, to: String, message: String): String {
         if (message.isBlank()) return "FAILED: پیغام خالی ہے۔ صارف سے پوچھیں کیا لکھنا ہے۔"
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
-            return "NEED: SMS بھیجنے کی اجازت نہیں۔ ایپ سیٹنگز کھول دی ہیں، SMS آن کریں، یا چلائیں: adb shell pm grant ${ctx.packageName} android.permission.SEND_SMS"
+            TonyAuto.askPerms(ctx, arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS))
+            return "NEED: SMS بھیجنے کی اجازت نہیں۔ اجازت کی چھوٹی کھڑکی کھول دی ہے، صارف Allow دبائے پھر دوبارہ کہے۔ یا چلائیں: adb shell pm grant ${ctx.packageName} android.permission.SEND_SMS"
         }
         val res = resolve(ctx, to)
         if (res.number == null) return res.err ?: "FAILED"

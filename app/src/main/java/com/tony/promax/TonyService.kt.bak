@@ -685,6 +685,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
         if (simCmd(texts)) return
         if (accCmd(texts)) return
+        if (setCmd(texts)) return
         if (featuresCmd(texts)) return
         if (voiceStyleCmd(texts)) return
         if (TonyPower.isShutdownCommand(this, texts)) { shutdownNow(); return }
@@ -828,7 +829,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             .put(fnDecl("bluetooth_control", "Turn Bluetooth on or off",
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_settings", "Open a phone screen",
-                JSONObject().put("page", str("One of: settings, wifi, bluetooth, camera")), "page"))
+                JSONObject().put("page", str("Any Android settings page in plain words, e.g. wifi, bluetooth, mobile data, accessibility, notification access, install unknown apps, overlay, security, device admin, battery optimization, app info, location, display, sound, language, developer options, storage, vpn. If unsure use settings")), "page"))
+            .put(fnDecl("close_settings", "Closes the settings screen you opened, once the task is done or the user says done. Say the returned text.", null, null))
             .put(fnDecl("quick_toggle", "Turn a phone toggle ON or OFF by really clicking its Quick Settings tile through the accessibility service, no manual steps. name: wifi, bluetooth, torch, mobile_data, hotspot, airplane, rotation, data_saver, battery_saver. value: on or off", 
                 JSONObject().put("name", str("Toggle name")).put("value", str("on or off")), "name"))
             .put(fnDecl("scan_environment", "Look at the surroundings through the camera and list objects, the scene and any readable text, works even offline (on-device ML Kit)", null, null))
@@ -1140,7 +1142,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
         "MESSAGING: after you launch a WhatsApp message Tony presses Send by itself. Say briefly that you are sending, then call message_status; if WhatsApp says PENDING call it once more; confirm only when it says SENT, and if it says FAILED tell the reason in one sentence. For a normal SMS or text message call send_sms with the contact name or number and the exact text. If it answers AMBIGUOUS or NOTFOUND ask the user which contact or for the number, never guess a number. After DONE call message_status once and when it says SENT confirm in Urdu with the contact name, for example: جی، پیغام بھیج دیا ہے۔ " +
         "OFFLINE AND TOGGLES: to switch wifi, bluetooth, torch, mobile data, hotspot or airplane mode on or off call quick_toggle, which clicks the real switch for him, then confirm in one short sentence. To describe surroundings, read text or identify objects call scan_environment. If the internet is bad the app switches to offline mode by itself and handles basic commands locally." +
-        "TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]." + 
+        "SETTINGS: you CAN open any Android settings page with open_settings (pass any name: accessibility, notification access, install unknown apps, security, overlay, battery, app info, anything). Never say you are restricted or cannot open it. After it opens say the returned Urdu sentence; when he says done or the task is finished call close_settings. TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]." + 
             "EMOTIONAL & HUMAN-LIKE BRAIN: Sense $uName's real-time voice emotion (anger, stress, tiredness, or happiness). If he sounds angry or frustrated, stay humble, calm, and empathetic—never argue or give robotic speeches, just solve his issue immediately. If he sounds happy, match his warm, cheerful friend energy. Answer ONLY what he asks directly and naturally in Urdu—never invent facts and never repeat scripted lines."
         val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
         live = c
@@ -1279,6 +1281,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "youtube_search" -> performAction("YT_SEARCH", a.optString("query", ""))
             "wifi_control" -> performAction(if (a.optBoolean("on", true)) "WIFI_ON" else "WIFI_OFF", "")
             "bluetooth_control" -> performAction(if (a.optBoolean("on", true)) "BT_ON" else "BT_OFF", "")
+            "open_settings" -> TonySettingsOpen.open(this, a.optString("page", "settings"))
+            "close_settings" -> TonySettingsOpen.close(this)
             "open_settings" -> {
                 val act = when (a.optString("page", "settings").lowercase(Locale.ROOT)) {
                     "wifi" -> "OPEN_WIFI"
@@ -1472,6 +1476,16 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     // ---- SIM package: how much data is left (added) ----
     private var simAt = 0L
+
+    // ---- open/close any settings page by voice (added) ----
+    private fun setCmd(texts: List<String>): Boolean {
+        val m = TonySettingsOpen.detect(texts) ?: return false
+        if (!isAwake && texts.none { findWake(it) != null }) return false
+        isAwake = true
+        val r = TonySettingsOpen.run(this, m)
+        speakSimple(r)
+        return true
+    }
 
     private fun simCmd(texts: List<String>): Boolean {
         if (!TonySimMonitor.detect(texts)) return false
