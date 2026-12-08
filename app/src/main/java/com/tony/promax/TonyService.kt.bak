@@ -243,7 +243,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         processing = true
         stopRecognizer()
         try { if (liveActive) stopLive() } catch (e: Exception) { }
-        try { tts?.stop() } catch (e: Exception) { }
+        try { TonyEleven.stopAll(tts) } catch (e: Exception) { }
         setStatus("آپ کی کال آ رہی ہے")
         TonyCall.onRinging(this)
     }
@@ -256,7 +256,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         turnId++
         processing = true
         stopRecognizer()
-        try { tts?.stop() } catch (e: Exception) { }
+        try { TonyEleven.stopAll(tts) } catch (e: Exception) { }
         firstChunk = true
         pending = 0
         replyFinished = false
@@ -362,7 +362,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         try { recognizer?.cancel() } catch (e: Exception) { }
         try { recognizer?.destroy() } catch (e: Exception) { }
         recognizer = null
-        try { tts?.stop(); tts?.shutdown() } catch (e: Exception) { }
+        try { TonyEleven.stopAll(tts); tts?.shutdown() } catch (e: Exception) { }
         netExecutor.shutdownNow()
         setStatus("ٹونی بند ہے")
         super.onDestroy()
@@ -441,6 +441,31 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speakChunk(text: String): Boolean {
+        if (TonyEleven.enabled(this)) {
+            val tId = turnId
+            val flush = firstChunk
+            firstChunk = false
+            pending++
+            TonyEleven.speak(this, text, flush) { ok ->
+                mainHandler.post {
+                    if (tId == turnId && !destroyed) {
+                        if (ok) {
+                            pending--
+                            if (pending <= 0 && replyFinished) allSpoken()
+                        } else {
+                            val t2 = tts
+                            if (t2 != null) TonyVoiceStyle.applyTts(t2)
+                            val spoken = ttsReady && t2 != null && t2.speak(text, TextToSpeech.QUEUE_ADD, null, "tony_" + (++uttCounter)) == TextToSpeech.SUCCESS
+                            if (!spoken) {
+                                pending--
+                                if (pending <= 0 && replyFinished) allSpoken()
+                            }
+                        }
+                    }
+                }
+            }
+            return true
+        }
         tts?.let { TonyVoiceStyle.applyTts(it) }
         val t = tts
         if (!ttsReady || t == null) return false
