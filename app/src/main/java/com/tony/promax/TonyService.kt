@@ -1151,7 +1151,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "OFFLINE AND TOGGLES: to switch wifi, bluetooth, torch, mobile data, hotspot or airplane mode on or off call quick_toggle, which clicks the real switch for him, then confirm in one short sentence. To describe surroundings, read text or identify objects call scan_environment. If the internet is bad the app switches to offline mode by itself and handles basic commands locally." +
         "SETTINGS: you CAN open any Android settings page with open_settings (pass any name: accessibility, notification access, install unknown apps, security, overlay, battery, app info, anything). Never say you are restricted or cannot open it. After it opens say the returned Urdu sentence; when he says done or the task is finished call close_settings. TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]." + 
             "EMOTIONAL & HUMAN-LIKE BRAIN: Sense $uName's real-time voice emotion (anger, stress, tiredness, or happiness). If he sounds angry or frustrated, stay humble, calm, and empathetic—never argue or give robotic speeches, just solve his issue immediately. If he sounds happy, match his warm, cheerful friend energy. Answer ONLY what he asks directly and naturally in Urdu—never invent facts and never repeat scripted lines."
-        val c = LiveClient(k, dynamicLivePrompt, liveTools(), mainHandler, liveListener)
+        val c = LiveClient(k, dynamicLivePrompt + TonyCaps.block(liveTools()), liveTools(), mainHandler, liveListener)
         live = c
         c.start(first)
         mainHandler.postDelayed(liveSleep, 25000)
