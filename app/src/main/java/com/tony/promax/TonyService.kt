@@ -831,6 +831,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             .put(fnDecl("open_settings", "Open a phone screen",
                 JSONObject().put("page", str("Any Android settings page in plain words, e.g. wifi, bluetooth, mobile data, accessibility, notification access, install unknown apps, overlay, security, device admin, battery optimization, app info, location, display, sound, language, developer options, storage, vpn. If unsure use settings")), "page"))
             .put(fnDecl("close_settings", "Closes the settings screen you opened, once the task is done or the user says done. Say the returned text.", null, null))
+            .put(fnDecl("feature_status", "Lists Tony's functions and says which work now and, for each that does not, which permission or service is off. Pass a function name or leave empty for all. Say the result in short Urdu, in your own words, one function at a time if he asks for the list.", JSONObject().put("name", str("function name, or empty for all")), null))
             .put(fnDecl("quick_toggle", "Turn a phone toggle ON or OFF by really clicking its Quick Settings tile through the accessibility service, no manual steps. name: wifi, bluetooth, torch, mobile_data, hotspot, airplane, rotation, data_saver, battery_saver. value: on or off", 
                 JSONObject().put("name", str("Toggle name")).put("value", str("on or off")), "name"))
             .put(fnDecl("scan_environment", "Look at the surroundings through the camera and list objects, the scene and any readable text, works even offline (on-device ML Kit)", null, null))
@@ -1283,6 +1284,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "wifi_control" -> performAction(if (a.optBoolean("on", true)) "WIFI_ON" else "WIFI_OFF", "")
             "bluetooth_control" -> performAction(if (a.optBoolean("on", true)) "BT_ON" else "BT_OFF", "")
             "open_settings" -> TonySettingsOpen.open(this, a.optString("page", "settings"))
+            "feature_status" -> TonyHealth.report(this, a.optString("name", ""))
             "close_settings" -> TonySettingsOpen.close(this)
             "open_settings" -> {
                 val act = when (a.optString("page", "settings").lowercase(Locale.ROOT)) {
@@ -1314,7 +1316,6 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             }
             liveUser.append(t)
             if (liveSimCmd(liveUser.toString())) return
-            if (liveFeaturesCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
             visionWatch()

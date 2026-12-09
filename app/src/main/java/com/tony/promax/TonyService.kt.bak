@@ -1221,6 +1221,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun runTool(name: String, a: JSONObject): String {
+        TonyAuto.beforeTool(this, name)
         val r: String? = when (name) {
             "start_screen_vision" -> { try { TonyAccessCtl.set(this, true) } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Screen Control", e.message ?: "Error") }; visionStart() }
             "send_sms" -> TonyMessaging.sendSms(this, a.optString("to"), a.optString("message"))
@@ -1879,6 +1880,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun performAction(action: String, target: String): String? {
+        TonyAuto.beforeTool(this, action)
         if (action == "WA_MSG") TonyMessaging.armWaSend()
         if (action == "NAVIGATE" || action == "MAPS") return startNav(target)
         return when (action) {
