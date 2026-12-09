@@ -685,6 +685,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
         if (simCmd(texts)) return
         if (accCmd(texts)) return
+        if (salamCmd(texts)) return
         if (setCmd(texts)) return
         if (featuresCmd(texts)) return
         if (voiceStyleCmd(texts)) return
@@ -1465,6 +1466,21 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     // ---- features / changelog narrator (added) ----
     private var featAt = 0L
+
+    // ---- salam greeting without the wake word (added) ----
+    private var lastSalamAt = 0L
+    private val SALAM_RX = Regex("(assalam|asalam|assalaam|salam|salaam|السلام|سلام|अस्सलाम|सलाम|अस्सलामु)")
+    private fun salamCmd(texts: List<String>): Boolean {
+        val t = texts.firstOrNull { SALAM_RX.containsMatchIn(it.lowercase()) } ?: return false
+        if (t.trim().split(Regex("\\s+")).size > 6) return false
+        if (texts.any { findWake(it) != null }) return false
+        val now = System.currentTimeMillis()
+        if (now - lastSalamAt < 15000L) return true
+        lastSalamAt = now
+        isAwake = true
+        speakSimple(listOf("وعلیکم السلام! کیسے ہیں آپ؟", "وعلیکم السلام جی! فرمائیے", "وعلیکم السلام! سب خیریت؟").random())
+        return true
+    }
 
     private fun featuresCmd(texts: List<String>): Boolean {
         val m = TonyFeatures.detect(texts) ?: return false

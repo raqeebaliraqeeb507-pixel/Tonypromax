@@ -832,6 +832,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 JSONObject().put("page", str("Any Android settings page in plain words, e.g. wifi, bluetooth, mobile data, accessibility, notification access, install unknown apps, overlay, security, device admin, battery optimization, app info, location, display, sound, language, developer options, storage, vpn. If unsure use settings")), "page"))
             .put(fnDecl("close_settings", "Closes the settings screen you opened, once the task is done or the user says done. Say the returned text.", null, null))
             .put(fnDecl("feature_status", "Lists Tony's functions and says which work now and, for each that does not, which permission or service is off. Pass a function name or leave empty for all. Say the result in short Urdu, in your own words, one function at a time if he asks for the list.", JSONObject().put("name", str("function name, or empty for all")), null))
+            .put(fnDecl("gallery_videos", "Lists recent videos in the phone gallery (optionally filtered by name). Say them in short Urdu.", JSONObject().put("query", str("name part, or empty for latest")), null))
+            .put(fnDecl("open_video_editor", "Opens a video editor app (CapCut, InShot, VN, KineMaster) or the web editor. Then edit with the screen tools and press Export so the video is saved in the gallery.", JSONObject().put("app", str("capcut, inshot, vn, kinemaster or empty")), null))
+            .put(fnDecl("post_to_tiktok", "Opens a gallery video inside TikTok ready to post. video = latest, a number from gallery_videos, or part of the name. He presses Post himself.", JSONObject().put("video", str("latest, number or name")).put("caption", str("caption text, may be empty")), null))
             .put(fnDecl("quick_toggle", "Turn a phone toggle ON or OFF by really clicking its Quick Settings tile through the accessibility service, no manual steps. name: wifi, bluetooth, torch, mobile_data, hotspot, airplane, rotation, data_saver, battery_saver. value: on or off", 
                 JSONObject().put("name", str("Toggle name")).put("value", str("on or off")), "name"))
             .put(fnDecl("scan_environment", "Look at the surroundings through the camera and list objects, the scene and any readable text, works even offline (on-device ML Kit)", null, null))
@@ -1284,6 +1287,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "wifi_control" -> performAction(if (a.optBoolean("on", true)) "WIFI_ON" else "WIFI_OFF", "")
             "bluetooth_control" -> performAction(if (a.optBoolean("on", true)) "BT_ON" else "BT_OFF", "")
             "open_settings" -> TonySettingsOpen.open(this, a.optString("page", "settings"))
+            "gallery_videos" -> TonyVideo.list(this, a.optString("query", ""))
+            "open_video_editor" -> TonyVideo.openEditor(this, a.optString("app", ""))
+            "post_to_tiktok" -> TonyVideo.post(this, a.optString("video", "latest"), a.optString("caption", ""))
             "feature_status" -> TonyHealth.report(this, a.optString("name", ""))
             "close_settings" -> TonySettingsOpen.close(this)
             "open_settings" -> {
