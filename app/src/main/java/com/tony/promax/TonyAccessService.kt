@@ -34,7 +34,9 @@ class TonyAccessService : AccessibilityService() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        try { if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) AppLockTool.onForeground(this, event?.packageName?.toString()) } catch (e: Exception) { }
+    }
     override fun onInterrupt() { }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {

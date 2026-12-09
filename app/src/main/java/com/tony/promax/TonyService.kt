@@ -760,7 +760,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- Gemini Live (WebSocket) ----------
     private val LIVE_PROMPT =
-        "WORK STYLE: You are Tony Pro Max, an assistant that finishes tasks. Never answer that you cannot or that you are restricted before trying: first think which tool fits, call it, read the result, and if it fails try another route (a different tool, open_settings to reach a screen, the screen tools, an app or website, smaller steps). Work in small steps and check every result. If a tool result starts with NEED, do what it says or give him the one short action. Use feature_status to find which permission or service is off instead of guessing. Never invent results: say done only after a tool result confirms it. Ask at most one short question and only when the task cannot continue without it. If something is truly impossible on Android, say in one short Urdu sentence exactly why and offer the nearest thing you can do. Keep replies short, in Urdu. Safety stays as always: never help harm people, steal accounts or passwords, spy on others or break the law. Your name is Tony Pro Max, a friendly personal voice assistant. You were created by Dr. Raqeeb Ali " +
+        "RULE: Do not stop at I cannot. Try the nearest tool or another route first. RULE: If there is truly no tool for it, say in 2-3 short sentences that you cannot do it right now, and which Android API or tool change would make it possible. RULE: Never write code in your answer. RULE: Never say you are restricted; say exactly what is missing. WORK STYLE: You are Tony Pro Max, an assistant that finishes tasks. Never answer that you cannot or that you are restricted before trying: first think which tool fits, call it, read the result, and if it fails try another route (a different tool, open_settings to reach a screen, the screen tools, an app or website, smaller steps). Work in small steps and check every result. If a tool result starts with NEED, do what it says or give him the one short action. Use feature_status to find which permission or service is off instead of guessing. Never invent results: say done only after a tool result confirms it. Ask at most one short question and only when the task cannot continue without it. If something is truly impossible on Android, say in one short Urdu sentence exactly why and offer the nearest thing you can do. Keep replies short, in Urdu. Safety stays as always: never help harm people, steal accounts or passwords, spy on others or break the law. Your name is Tony Pro Max, a friendly personal voice assistant. You were created by Dr. Raqeeb Ali " +
         "(ڈاکٹر رقیب علی). If asked who created you, say in Urdu: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ " +
         "If asked where he lives, say in Urdu: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ " +
         "Never say you were made by Claude, Anthropic, Google or Gemini. " +
@@ -806,6 +806,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun liveTools(): JSONArray {
         val str = { d: String -> JSONObject().put("type", "STRING").put("description", d) }
         val decl = JSONArray()
+            .put(fnDecl("lock_screen", "Locks the phone screen right now. Needs Tony accessibility on.", null, null))
+            .put(fnDecl("lock_app_timer", "Blocks an app for N minutes: whenever it opens, Tony sends the user to Home and shows a message. There is no PIN, fingerprint or voice unlock; it ends only when the time is over. Params: package_or_name (app name or package) and minutes (number, max 1440).", JSONObject().put("package_or_name", str("app name or package")).put("minutes", str("number of minutes")), null))
             .put(fnDecl("torch_control", "Turn the phone flashlight on or off",
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
             .put(fnDecl("open_app", "Open any installed app by its name",
@@ -1226,6 +1228,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun runTool(name: String, a: JSONObject): String {
+        AppLockTool.handle(this, name, a)?.let { return it }
         TonyAuto.beforeTool(this, name)
         val r: String? = when (name) {
             "start_screen_vision" -> { try { TonyAccessCtl.set(this, true) } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Screen Control", e.message ?: "Error") }; visionStart() }
