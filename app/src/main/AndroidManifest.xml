@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
         <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <queries>
+        <package android:name="com.ss.android.ugc.trill"/>
+        <package android:name="com.zhiliaoapp.musically.go"/>
+        <package android:name="com.lemon.lvoverseas"/>
+        <package android:name="com.camerasideas.instashot"/>
+        <package android:name="com.frontrow.vlog"/>
+        <package android:name="com.nexstreaming.app.kinemasterfree"/>
+
         <package android:name="com.termux"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
@@ -49,6 +56,8 @@
         <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <uses-permission android:name="android.permission.READ_SMS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+        <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <application android:roundIcon="@mipmap/tony_pro" android:icon="@mipmap/tony_pro"
         android:allowBackup="true"
         android:label="Tony Pro Max"

@@ -100,5 +100,6 @@
             </intent-filter>
         </receiver>
         <receiver android:name="com.tony.promax.TonySimTickReceiver" android:enabled="true" android:exported="false"/>
+        <activity android:name=".TonyPermActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
     </application>
 </manifest>
