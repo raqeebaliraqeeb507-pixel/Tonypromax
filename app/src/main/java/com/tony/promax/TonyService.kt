@@ -334,7 +334,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
-        TonyVoiceStyle.init(this)
+        TonyVoiceStyle.init(this); TonySweet.init(this)
         TonyBubble.sync(this)
         TonyPower.setOn(this, true); TonyCall.start(this)
         TonyVoiceprint.init(this); TonyVoiceprint.pauseHook = { stopRecognizer() }; TonyVoiceprint.resumeHook = { restartListening(0) }
@@ -436,7 +436,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         ttsReady = true
         if (!greeted && recognizer != null && !processing) {
             greeted = true
-            speakSimple("ٹونی تیار ہے")
+            TonySweet.whenTtsReady(mainHandler, { tts }) { speakSimple("ٹونی تیار ہے") }
         }
     }
 
@@ -454,7 +454,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                             if (pending <= 0 && replyFinished) allSpoken()
                         } else {
                             val t2 = tts
-                            if (t2 != null) TonyVoiceStyle.applyTts(t2)
+                            if (t2 != null) TonySweet.applyTts(t2)
                             val spoken = ttsReady && t2 != null && t2.speak(text, TextToSpeech.QUEUE_ADD, null, "tony_" + (++uttCounter)) == TextToSpeech.SUCCESS
                             if (!spoken) {
                                 pending--
@@ -466,7 +466,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             }
             return true
         }
-        tts?.let { TonyVoiceStyle.applyTts(it) }
+        tts?.let { TonySweet.applyTts(it) }
         val t = tts
         if (!ttsReady || t == null) return false
         val mode = if (firstChunk) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -1125,7 +1125,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Aoede", "Kore")
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
-        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE + TonyVoiceStyle.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
+        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE + TonyVoiceStyle.prompt() + TonySweet.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: Your current name is $botName (also respond to Tony). Speak strictly as a ${if (isFemVoice) "female assistant (use feminine Urdu grammar like کرتی ہوں، رہی ہوں)" else "male assistant (use masculine Urdu grammar like کرتا ہوں، رہا ہوں)"}. You are $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—NEVER say 'baat samajh nahi aayi' or 'kya kar rahe hain'. Give immediate, accurate, concise answers in natural Urdu. " +
             "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +

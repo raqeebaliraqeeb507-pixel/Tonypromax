@@ -255,7 +255,7 @@ class LiveClient(
         val gen = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
             .put("speechConfig", JSONObject().put("voiceConfig",
-                JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", TonyVoiceStyle.liveVoice()))))
+                JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", TonySweet.liveVoice()))))
         val vad = JSONObject()
             .put("startOfSpeechSensitivity", VAD_START)
             .put("endOfSpeechSensitivity", VAD_END)

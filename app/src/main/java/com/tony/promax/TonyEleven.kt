@@ -63,6 +63,7 @@ object TonyEleven {
         if (!s.getBoolean("eleven_on", false)) return false
         if (s.getString("eleven_key", "").isNullOrBlank() || s.getString("eleven_voice", "").isNullOrBlank()) return false
         if (TonyOffline.offline) return false
+        if (TonySweet.active()) return false
         return online(c)
     }
 

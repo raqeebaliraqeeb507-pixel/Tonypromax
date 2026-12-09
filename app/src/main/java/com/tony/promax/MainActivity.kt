@@ -115,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TonyVoiceprint.buildBox(this))
         layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(TonyVoiceStyle.buildBox(this))
+        layout.addView(TonySweet.buildBox(this))
         layout.addView(startBtn)
         val offlineSwitch = android.widget.Switch(this).apply {
             text = "آف لائن موڈ (Offline Mode)"
