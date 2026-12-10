@@ -51,12 +51,8 @@ class LiveClient(
         const val SILENCE_MS = 350
         private const val HOST = "generativelanguage.googleapis.com"
         private val STATIC_MODELS = listOf(
-            "gemini-4-live-hydrogen",
-            "gemini-4-live",
-            "gemini-3.8-live",
-            "gemini-3.8-flash-live"
+            "gemini-4-live", "gemini-3.8-live"
         )
-        @Volatile private var goodModel: String? = null
         @Volatile private var goodHeader = true
     }
 
@@ -88,7 +84,6 @@ class LiveClient(
         thread(name = "live-start") {
             try {
                 models = pickModels()
-                val gm = goodModel
                 val i = if (gm != null) models.indexOf(gm) else -1
                 idx = if (i >= 0) i * 2 + (if (goodHeader) 0 else 1) else 0
                 connect()
@@ -100,7 +95,6 @@ class LiveClient(
 
     private fun pickModels(): List<String> {
         val out = LinkedHashSet<String>()
-        goodModel?.let { out.add(it) }
         for (hdr in listOf(true, false)) {
             var c: HttpURLConnection? = null
             try {
@@ -122,18 +116,8 @@ class LiveClient(
                         if (ok) found.add(m.optString("name").removePrefix("models/"))
                     }
                 }
-                found.removeAll { it.contains("translate") }
-                found.sortBy { n ->
-                    val rank = when {
-                        n.contains("hydrogen") -> 0
-                        n.startsWith("gemini-4-live") || n.startsWith("gemini-4") -> 1
-                        n.startsWith("gemini-3.8") || n.contains("3.8") -> 2
-                        n.contains("native-audio") -> 3
-                        else -> 4
-                    }
-                    rank * 2 + (if (n.contains("flash")) 0 else 1)
-                }
-                out.addAll(found)
+                val allowed = listOf("gemini-4-live", "gemini-3.8-live")
+                    out.addAll(allowed.filter { it in found })
                 break
             } catch (e: Exception) {
             } finally {
@@ -141,7 +125,7 @@ class LiveClient(
             }
         }
         out.addAll(STATIC_MODELS)
-        return out.toList().take(4)
+        return out.toList().ifEmpty { listOf("gemini-4-live", "gemini-3.8-live") }
     }
 
     private fun connect() {
@@ -273,7 +257,6 @@ class LiveClient(
     }
 
     private fun onSetup(w: WebSocket, l: Lst) {
-        goodModel = l.model
         goodHeader = l.hdr
         try {
             startAudio()
