@@ -1375,18 +1375,12 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 setStatus(if (message.isBlank()) stateText() else "لائیو سیشن بند ہوا — $message")
                 restartListening(800)
             } else {
-                liveOffUntil = System.currentTimeMillis() + 60000
-                if (liveProactive) {
-                    liveProactive = false
-                    isAwake = false
-                    processing = false
-                    holdStatus = false
-                    setStatus(stateText())
-                    restartListening(600)
-                    return
-                }
-                beginTurn()
-                failTurn("لائیو API خرابی:\n" + message + "\n(اگلا سوال عام جیمنی سے ہو گا)")
+                liveProactive = false
+                isAwake = false
+                processing = false
+                holdStatus = message.isNotBlank()
+                setStatus(if (message.isBlank()) stateText() else "لائیو کنکشن رکا — $message")
+                restartListening(1200)
             }
         }
     }
