@@ -30,11 +30,11 @@ object TonySweet {
     }
 
     /** true only while Meethi Awaaz is switched on and no other voice style was chosen after it */
-    fun active(): Boolean = on && TonyVoiceStyle.current() == base
+    fun active(): Boolean = on && TonyVoiceStyle.liveVoice() == base
 
     fun set(c: Context, enable: Boolean) {
         on = enable
-        base = TonyVoiceStyle.current()
+        base = TonyVoiceStyle.liveVoice()
         sp(c).edit().putBoolean("sweet_on", enable).putString("sweet_base", base).apply()
     }
 
