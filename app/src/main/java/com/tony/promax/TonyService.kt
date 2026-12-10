@@ -1022,6 +1022,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return w.any { t.contains(it) }
     }
 
+    private var awaitingA11y = false
+
     // یوزر کے الفاظ سے سیدھی ہارڈ اسٹاپ اور "ہاں/نہیں" کی تصدیق
     private fun visionWatch() {
         actStreak = 0
@@ -1030,7 +1032,23 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             endVision()
             visionBlocked = true
             awaitingConfirm = false
+            awaitingA11y = false
+            TonyA11yToggle.setEnabled(this, TonyAccessService::class.java, false)
             setStatus("سکرین دیکھنا بند ہے")
+        }
+        if (awaitingA11y) {
+            if (visHas("نہیں", "nahi", "cancel", "روک", "नहीं", " no")) {
+                awaitingA11y = false
+            } else if (visHas("ہاں", "haan", "yes", "kar do", "کر دو", "کر لو", "ٹھیک", "हाँ", "हां", "ok")) {
+                awaitingA11y = false
+                if (TonyA11yToggle.setEnabled(this, TonyAccessService::class.java, true)) {
+                    visionBlocked = false
+                    beginVision()
+                    setStatus("سکرین دیکھی جا رہی ہے")
+                } else {
+                    try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+                }
+            }
         }
         if (awaitingConfirm) {
             if (visHas("نہیں", "nahi", "cancel", "روک", "नहीं", " no")) {
@@ -1045,6 +1063,10 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun visionStart(): String {
         val acc = TonyAccessService.instance
         if (acc == null) {
+            if (TonyA11yToggle.canWriteSecure(this)) {
+                awaitingA11y = true
+                return "NEED_PERMISSION: Tony Pro Max Screen Control is OFF. Ask the user in Urdu: سر، ٹونی پرو میکس اسکرین کنٹرول بند ہے، میں اسے آن کر لوں؟"
+            }
             try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
             return "ERROR: the accessibility service Tony Pro Max Screen Control is OFF. Tell the user in Urdu: ایکسیسبیلٹی سیٹنگ کھول دی ہے، ٹونی پرو میکس اسکرین کنٹرول آن کر دیں۔"
         }
@@ -1063,6 +1085,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         endVision()
         visionBlocked = true
         awaitingConfirm = false
+        awaitingA11y = false
+        TonyA11yToggle.setEnabled(this, TonyAccessService::class.java, false)
         setStatus("سکرین دیکھنا بند ہے")
         return "SCREEN VISION OFF. Say exactly: ٹھیک ہے، میں نے سکرین دیکھنا بند کر دیا ہے۔"
     }
