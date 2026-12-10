@@ -43,7 +43,7 @@ class LiveClient(
 
     companion object {
         // true کریں تو بولتے ہوئے ٹوک سکتے ہیں (مگر ایکو کا خطرہ بڑھتا ہے)
-        const val BARGE_IN = false
+        const val BARGE_IN = true
         // VAD کی ترتیبات: بولنا جلدی پکڑنا اور ختم جلدی سمجھنا
         const val VAD_START = "START_SENSITIVITY_HIGH"
         const val VAD_END = "END_SENSITIVITY_HIGH"
