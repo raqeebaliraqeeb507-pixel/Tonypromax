@@ -84,8 +84,7 @@ class LiveClient(
         thread(name = "live-start") {
             try {
                 models = pickModels()
-                val i = if (gm != null) models.indexOf(gm) else -1
-                idx = if (i >= 0) i * 2 + (if (goodHeader) 0 else 1) else 0
+                idx = if (goodHeader) 0 else 1
                 connect()
             } catch (e: Exception) {
                 ui.post { cb.onClosed(false, "نیٹ ورک خرابی: " + e.javaClass.simpleName + " " + (e.message ?: "")) }
