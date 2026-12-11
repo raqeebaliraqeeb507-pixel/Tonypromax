@@ -91,7 +91,7 @@ object TonyMayra {
             }
         }
         val rg = RadioGroup(c)
-        val items = listOf("default" to "ڈیفالٹ", "mayra" to "مائرہ", "male" to "ٹونی ککڑ (مردانہ)")
+        val items = listOf("default" to "ڈیفالٹ", "mayra" to "مائرہ", "male" to "مردانہ آواز")
         items.forEach { (id, label) ->
             val rb = RadioButton(c).apply {
                 text = label
