@@ -24,6 +24,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        try {
+            com.startapp.sdk.adsbase.StartAppSDK.init(this, "211833984", false)
+            com.startapp.sdk.adsbase.StartAppAd.showSplash(this, savedInstanceState)
+        } catch (_: Exception) {}
                 super.onCreate(savedInstanceState)
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             runOnUiThread {
@@ -135,6 +139,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         layout.addView(offlineSwitch)
+        try {
+            val banner = com.startapp.sdk.ads.banner.Banner(this)
+            layout.addView(banner)
+        } catch (_: Exception) {}
 
         scroll.addView(layout)
         setContentView(scroll)
@@ -214,6 +222,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             val i = Intent(this, TonyService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            try {
+                com.startapp.sdk.adsbase.StartAppAd.showAd(this)
+            } catch (_: Exception) {}
         }
     }
 }

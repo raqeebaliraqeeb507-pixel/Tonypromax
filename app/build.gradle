@@ -30,6 +30,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.startapp:inapp-sdk:5.5.2'
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.mlkit:object-detection:17.0.2")
