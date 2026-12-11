@@ -21,6 +21,12 @@ object TonySettingsOpen {
 
     private class P(val rx: Regex, val key: String)
     private val PAGES = listOf(
+        P(Regex("(system|سسٹم|सिस्टम)"), "system"),
+        P(Regex("(developer|ڈویلپر|डेवलपर)"), "developer"),
+        P(Regex("(battery|بیٹری|बैटरी)"), "battery"),
+        P(Regex("(hotspot|ہاٹ\s*اسپاٹ|हॉटस्पॉट)"), "hotspot"),
+        P(Regex("(vpn|وی\s*پی\s*این|वीपीएन)"), "vpn"),
+        P(Regex("(biometric|fingerprint|فنگربرنٹ|فنگر\s*پرنٹ|فیس\s*لاک)"), "security"),
         P(Regex("(notification\\s*(access|listener)|نوٹیفکیشن\\s*(ایکسیس|رسائی|لسنر)|नोटिफिकेशन\\s*(एक्सेस|लिसनर))"), "notification_access"),
         P(Regex("(accessib|ایکسیسبل|ایکسیس\\s*ایبل|एक्सेसिब)"), "accessibility"),
         P(Regex("(overlay|draw\\s*over|display\\s*over|اوپر\\s*دکھ|ओवरले|ऊपर\\s*दिख)"), "overlay"),
@@ -190,4 +196,58 @@ object TonySettingsOpen {
     /** spoken answer for a detect() result */
     fun run(ctx: Context, m: String): String =
         (if (m == "close") close(ctx) else open(ctx, m.removePrefix("open:"))).removePrefix("OK: ").removePrefix("ERROR: ")
+
+    /** Scans all real settings screens on this phone brand so Tony knows exact paths */
+    fun deviceSettingsMap(ctx: Context): String {
+        val pm = ctx.packageManager
+        val actions = listOf(
+            "android.settings.SETTINGS", "android.settings.ACCESSIBILITY_SETTINGS",
+            "android.settings.WIFI_SETTINGS", "android.settings.WIRELESS_SETTINGS",
+            "android.settings.DATA_ROAMING_SETTINGS", "android.settings.NETWORK_OPERATOR_SETTINGS",
+            "android.settings.BLUETOOTH_SETTINGS", "android.settings.APPLICATION_DEVELOPMENT_SETTINGS",
+            "android.settings.BATTERY_SAVER_SETTINGS", "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+            "android.settings.DISPLAY_SETTINGS", "android.settings.SOUND_SETTINGS",
+            "android.settings.INTERNAL_STORAGE_SETTINGS", "android.settings.SECURITY_SETTINGS",
+            "android.settings.PRIVACY_SETTINGS", "android.settings.LOCATION_SOURCE_SETTINGS",
+            "android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS", "android.settings.NOTIFICATION_LISTENER_SETTINGS",
+            "android.settings.ACTION_MANAGE_OVERLAY_PERMISSION", "android.settings.VPN_SETTINGS",
+            "android.settings.LOCALE_SETTINGS", "android.settings.DATE_SETTINGS", "android.settings.DEVICE_INFO_SETTINGS"
+        )
+        val okList = actions.filter { pm.resolveActivity(Intent(it), 0) != null }.map { it.substringAfterLast(".") }
+        return "Brand: ${Build.MANUFACTURER} ${Build.MODEL} | Available Direct Screens: " + okList.joinToString(", ")
+    }
+
+    /** Silently checks internal settings in background and reports which setting caused the issue */
+    fun auditProblem(ctx: Context, problem: String): String {
+        val p = problem.lowercase()
+        val cr = ctx.contentResolver
+        val found = mutableListOf<String>()
+        try {
+            if (p.contains("net") || p.contains("internet") || p.contains("نیٹ") || p.contains("انٹرنیٹ") || p.contains("سلو")) {
+                val dns = android.provider.Settings.Global.getString(cr, "private_dns_mode") ?: "off"
+                val air = android.provider.Settings.Global.getInt(cr, android.provider.Settings.Global.AIRPLANE_MODE_ON, 0)
+                val data = android.provider.Settings.Global.getInt(cr, "mobile_data", 1)
+                if (air == 1) found.add("Airplane Mode آن ہے (سیٹنگ: wireless)")
+                if (dns == "hostname") found.add("Private DNS کسٹم موڈ پر لگا ہے جو نیٹ روک سکتا ہے (سیٹنگ: network)")
+                if (data == 0) found.add("Mobile Data بند ہے (سیٹنگ: mobile_data)")
+            }
+            if (p.contains("screen") || p.contains("display") || p.contains("بند") || p.contains("روشنی") || p.contains("اسکرین")) {
+                val timeout = android.provider.Settings.System.getInt(cr, android.provider.Settings.System.SCREEN_OFF_TIMEOUT, 30000) / 1000
+                found.add("Screen Timeout اس وقت ${timeout} سیکنڈ پر سیٹ ہے (سیٹنگ: display)")
+            }
+            if (p.contains("battery") || p.contains("چارج") || p.contains("بیٹری") || p.contains("بند ہو")) {
+                val saver = android.provider.Settings.Global.getInt(cr, "low_power", 0)
+                if (saver == 1) found.add("Battery Saver آن ہے جو بیک گراؤنڈ ایپس روک رہا ہے (سیٹنگ: battery)")
+            }
+            if (!TonyAccessCtl.canWrite(ctx)) {
+                found.add("WRITE_SECURE_SETTINGS کی اجازت بند ہے (سیٹنگ: accessibility / developer)")
+            }
+        } catch (_: Exception) {}
+        return if (found.isEmpty()) {
+            "میں نے بیک گراؤنڈ میں آپ کے ${Build.MANUFACTURER} موبائل کی اندرونی سیٹنگز چیک کیں، بنیادی ویلیوز نارمل ہیں۔ بتائیں کون سی سیٹنگ کھولنی ہے؟"
+        } else {
+            "جی ہاں سر، میں نے بیک گراؤنڈ میں آپ کے ${Build.MANUFACTURER} موبائل کی سیٹنگز چیک کر لی ہیں اور مسئلہ پکڑا گیا ہے: " + found.joinToString(" ؛ ") + " — آپ کہیں تو میں سیدھا اس کا اندرونی صفحہ اوپن کر کے دکھا دوں؟"
+        }
+    }
+
 }

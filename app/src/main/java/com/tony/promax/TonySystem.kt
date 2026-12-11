@@ -219,6 +219,7 @@ object TonySystem {
         if (topic.lowercase().let { it.contains("tony") || it.contains("update") || it.contains("feature") || it.contains("code") || it.contains("masla") }) {
             val rep = Report()
             rep.issues.add(TonyDiagnostics.reportUrdu(ctx))
+            rep.issues.add(TonySettingsOpen.auditProblem(ctx, topic))
             return rep
         }
         val r = Report()

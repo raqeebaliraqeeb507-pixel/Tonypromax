@@ -54,6 +54,7 @@ object TonyDiagnostics {
         val sb = StringBuilder()
         sb.append("سر، آج کی تاریخ $todayStr ہے۔ پچھلے دنوں (آج، کل اور پرسوں) ٹونی پرو میکس میں آنے والی نئی اپڈیٹس کی تاریخ وار فہرست یہ ہے:\n")
         sb.append(TonyBuildUpdates.HISTORY).append("\n\n")
+        sb.append("اس موبائل کی دستیاب ڈائریکٹ سیٹنگز کا نقشہ: ").append(TonySettingsOpen.deviceSettingsMap(ctx)).append("\n\n")
 
         val issues = mutableListOf<String>()
         val spMain = ctx.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
