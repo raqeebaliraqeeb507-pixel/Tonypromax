@@ -123,11 +123,11 @@ class MainActivity : AppCompatActivity() {
         layout.addView(apiInput)
         layout.addView(saveBtn)
         layout.addView(getKeyBtn)
+        layout.addView(TonyMayra.buildOfflineBox(this))
         layout.addView(TonyVoiceprint.buildBox(this))
         layout.addView(TonyBubble.buildSwitch(this))
         layout.addView(TonyVoiceStyle.buildBox(this))
         layout.addView(TonySweet.buildBox(this))
-        layout.addView(TonyMayra.buildOfflineBox(this))
         layout.addView(TonyMayra.buildLiveChartBox(this))
         layout.addView(startBtn)
         val offlineSwitch = android.widget.Switch(this).apply {

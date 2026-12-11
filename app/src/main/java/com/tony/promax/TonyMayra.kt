@@ -96,7 +96,10 @@ object TonyMayra {
             val rb = RadioButton(c).apply {
                 text = label
                 isChecked = offlineMode == id
-                setOnClickListener { setOffline(c, id) }
+                setOnClickListener {
+                    setOffline(c, id)
+                    android.widget.Toast.makeText(c, "آف لائن آواز منتخب: " + label, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             rg.addView(rb)
         }
