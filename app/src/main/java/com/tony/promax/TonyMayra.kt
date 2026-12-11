@@ -50,7 +50,7 @@ object TonyMayra {
         if (offlineMode == "default") { TonySweet.applyTts(t); return }
         try {
             val wantMale = offlineMode == "male"
-            t.setPitch(if (wantMale) 0.84f else 1.18f)
+            t.setPitch(if (wantMale) 0.95f else 1.18f)
             t.setSpeechRate(if (wantMale) 1.00f else 0.96f)
             val voices = t.voices ?: return
             val best = voices.filter { v ->
