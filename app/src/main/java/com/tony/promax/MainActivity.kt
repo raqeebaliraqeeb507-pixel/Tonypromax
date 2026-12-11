@@ -26,8 +26,15 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         try {
             com.startapp.sdk.adsbase.StartAppSDK.init(this, "211833984", false)
-            com.startapp.sdk.adsbase.StartAppAd.showSplash(this, savedInstanceState)
-        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں یا Start.io App ID تصدیق کریں") }
+            com.startapp.sdk.adsbase.StartAppAd.disableSplash()
+            val openAd = com.startapp.sdk.adsbase.StartAppAd(this)
+            openAd.loadAd(object : com.startapp.sdk.adsbase.adlisteners.AdEventListener {
+                override fun onReceiveAd(ad: com.startapp.sdk.adsbase.Ad) { openAd.showAd() }
+                override fun onFailedToReceiveAd(ad: com.startapp.sdk.adsbase.Ad?) {
+                    TonyDiagnostics.logIssue(this@MainActivity, "Start.io Open Ad", ad?.errorMessage ?: "No fill yet", "نئی App ID کو لائیو ہونے میں چند گھنٹے لگتے ہیں یا انٹرنیٹ چیک کریں")
+                }
+            })
+        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں") }
                 super.onCreate(savedInstanceState)
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             runOnUiThread {
@@ -142,7 +149,8 @@ class MainActivity : AppCompatActivity() {
         try {
             val banner = com.startapp.sdk.ads.banner.Banner(this)
             layout.addView(banner)
-        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں یا Start.io App ID تصدیق کریں") }
+            banner.loadAd()
+        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Banner", e.message ?: "Banner error", "انٹرنیٹ چیک کریں") }
 
         scroll.addView(layout)
         setContentView(scroll)
