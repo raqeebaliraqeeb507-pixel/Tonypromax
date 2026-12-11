@@ -470,6 +470,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val t = tts
         if (!ttsReady || t == null) return false
         val mode = if (firstChunk) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        TonyMayra.applyTts(t)
         val r = t.speak(text, mode, null, "tony_" + (++uttCounter))
         if (r != TextToSpeech.SUCCESS) return false
         firstChunk = false
