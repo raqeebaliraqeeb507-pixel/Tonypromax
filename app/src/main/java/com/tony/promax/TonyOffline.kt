@@ -309,7 +309,7 @@ object TonyOffline {
         Thread {
             val reply: String? = try { route(t) } catch (e: Exception) { "ERROR: " + e.message }
             if (reply != null) speak(short(reply))
-            else if (fallback) speak("آف لائن موڈ میں یہ حکم میں نہیں سمجھ سکا۔ ٹارچ، وائی فائی، بلوٹوتھ، کال، ایس ایم ایس یا نوٹس کہیں۔")
+            else if (fallback) speak("سر، آپ نے جس بارے میں کہا ہے، وہ اس طرح نہیں آپ اس طرح مجھ سے پوچھ سکتے ہیں: مثلاً ٹارچ آن کرو، وائی فائی کھولو، فلاں کو کال ملاؤ یا ایس ایم ایس بھیجو۔")
         }.start()
         return true
     }
