@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         try {
             com.startapp.sdk.adsbase.StartAppSDK.init(this, "211833984", false)
             com.startapp.sdk.adsbase.StartAppAd.disableSplash()
@@ -35,7 +36,6 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں") }
-                super.onCreate(savedInstanceState)
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             runOnUiThread {
                 android.widget.Toast.makeText(this, "Error: ${e.javaClass.simpleName}: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
@@ -146,11 +146,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         layout.addView(offlineSwitch)
-        try {
-            val banner = com.startapp.sdk.ads.banner.Banner(this)
-            layout.addView(banner)
-            banner.loadAd()
-        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Banner", e.message ?: "Banner error", "انٹرنیٹ چیک کریں") }
+
 
         scroll.addView(layout)
         setContentView(scroll)
@@ -164,6 +160,11 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TonyCallBox.buildBox(this), 1)
         layout.addView(TonyEleven.buildBox(this), 1)
         TonyHome.install(this, layout, statusText, keepViews, startBtn, true)
+        try {
+            val banner = com.startapp.sdk.ads.banner.Banner(this)
+            layout.addView(banner)
+            banner.loadAd()
+        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Banner", e.message ?: "Banner error", "انٹرنیٹ چیک کریں") }
 
     }
 
