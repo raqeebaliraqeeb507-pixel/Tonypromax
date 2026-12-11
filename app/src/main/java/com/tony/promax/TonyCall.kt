@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -28,7 +29,9 @@ import java.util.Locale
  * and listens 6 s for pick up / decline. Everything is restored afterwards.
  */
 object TonyCall {
-    private const val RING_WAIT = 7000L
+    private const val RING_WAIT = 8000L
+    @Volatile var callAssistMode: Boolean = false
+    private var assistInCall = false
     private const val LISTEN_MS = 6000L
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var number: String? = null
@@ -79,11 +82,33 @@ object TonyCall {
     }
 
     // ---------------- ring flow ----------------
+    fun setCallAssist(c: Context, on: Boolean): String {
+        callAssistMode = on
+        c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).edit().putBoolean("call_assist", on).apply()
+        return if (on) "جی ہاں سر، میں ابھی آپ کو کال اسسٹ کروں گا۔" else "جی سر، کال اسسٹ بند کر دیا گیا ہے۔"
+    }
     fun onRinging(c: Context) {
         val ctx = c.applicationContext
         cancel(ctx)
         ringing = true; decided = false
         ensureTts(ctx)
+        if (callAssistMode) {
+            val r = Runnable {
+                if (ringing && !decided) {
+                    decided = true; assistInCall = true
+                    try { (ctx.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).acceptRingingCall() } catch (e: Exception) {}
+                    ui.postDelayed({
+                        val a = am(ctx); a.mode = AudioManager.MODE_IN_COMMUNICATION; a.isSpeakerphoneOn = true
+                        a.setStreamVolume(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+                        val st = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                        val ch = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                        val m = if (ch) "جی کہیے، میں ڈاکٹر کا ٹونی اسسٹنٹ پرو میکس بول رہا ہوں۔ موبائل چارجنگ پر ہے۔" else "جی کہیے، میں ڈاکٹر کا ٹونی اسسٹنٹ پرو میکس بول رہا ہوں۔ موبائل یہاں پر رکھ کر کہیں گئے ہیں، وہ آتے ہیں تو میں بتا دیتا ہوں آپ کو۔"
+                        tts?.speak(m, TextToSpeech.QUEUE_FLUSH, null, "assist")
+                    }, 2500L)
+                }
+            }
+            announceRun = r; ui.postDelayed(r, RING_WAIT); return
+        }
         val r = Runnable { announce(ctx) }
         announceRun = r
         ui.postDelayed(r, RING_WAIT)
@@ -183,6 +208,7 @@ object TonyCall {
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             r.startListening(i)

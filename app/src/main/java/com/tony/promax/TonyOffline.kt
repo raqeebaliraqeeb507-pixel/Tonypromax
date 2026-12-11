@@ -317,6 +317,10 @@ object TonyOffline {
     private fun short(r: String): String = if (r.length > 4000) r.take(4000) else r
 
     private fun route(t: String): String? {
+        if (t.contains("call assist") || t.contains("کال اسسٹ") || t.contains("कॉल असिस्ट")) {
+            val off = t.contains("بند") || t.contains("آف") || t.contains("band") || t.contains("off") || t.contains("stop") || t.contains("बंद")
+            return TonyCall.setCallAssist(ctx, !off)
+        }
         TonyAccessCtl.detect(listOf(t))?.let { return TonyAccessCtl.set(ctx, it) }
         if (TonySimMonitor.detect(listOf(t))) return TonySimMonitor.answer(ctx)
         TonyFeatures.detect(listOf(t))?.let { return TonyFeatures.reply(ctx, it) }
