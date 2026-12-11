@@ -216,7 +216,7 @@ object TonySystem {
 
     /** explicit=true: user asked -> safe + ask fixes.  explicit=false: background -> only safe fixes. */
     fun diagnose(ctx: Context, topic: String, explicit: Boolean): Report {
-        if (topic.lowercase().let { it.contains("tony") || it.contains("update") || it.contains("feature") || it.contains("code") || it.contains("masla", "اپڈیٹ", "اپ ڈیٹ", "فیچر", "مسئلہ", "خرابی", "سیٹنگ", "ٹونی") }) {
+        if (listOf("tony", "update", "feature", "code", "masla", "اپڈیٹ", "اپ ڈیٹ", "فیچر", "مسئلہ", "خرابی", "سیٹنگ", "ٹونی").any { topic.lowercase().contains(it) }) {
             val rep = Report()
             rep.issues.add(TonyDiagnostics.reportUrdu(ctx))
             rep.issues.add(TonySettingsOpen.auditProblem(ctx, topic))
