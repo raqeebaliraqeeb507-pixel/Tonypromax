@@ -46,16 +46,25 @@ object TonyDiagnostics {
     }
 
     fun reportUrdu(ctx: Context): String {
+        if (TonyOffline.offline || TonyOffline.blockGoogle) {
+            return "یہ اپڈیٹ اور تشخیصی رپورٹ صرف لائیو چارٹ (Live Mode) میں دستیاب ہے۔"
+        }
+
+        val todayStr = SimpleDateFormat("dd MMM yyyy (EEEE)", Locale.ENGLISH).format(Date())
+        val sb = StringBuilder()
+        sb.append("سر، آج کی تاریخ $todayStr ہے۔ پچھلے دنوں (آج، کل اور پرسوں) ٹونی پرو میکس میں آنے والی نئی اپڈیٹس کی تاریخ وار فہرست یہ ہے:\n")
+        sb.append(TonyBuildUpdates.HISTORY).append("\n\n")
+
         val issues = mutableListOf<String>()
+        val spMain = ctx.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+        if (spMain.getBoolean("live_mayra_on", false) && TonySweet.active()) {
+            issues.add("• مائرہ آواز (TonyMayra): مائرہ آن ہے لیکن میٹھی آواز (Sweet Voice) بھی آن ہونے کی وجہ سے مائرہ دب گئی ہے۔ حل: سائیڈ مینو سے Sweet Voice بند کریں۔")
+        }
         if (!TonyAccessCtl.canWrite(ctx)) {
-            issues.add("1. آٹو اسکرین کنٹرول: کوڈ موجود ہے لیکن WRITE_SECURE_SETTINGS کی اجازت نہیں ملی۔ حل: Termux یا ADB سے 'adb shell pm grant com.tony.promax android.permission.WRITE_SECURE_SETTINGS' چلائیں۔")
+            issues.add("• آٹو اسکرین کنٹرول: کوڈ موجود ہے لیکن WRITE_SECURE_SETTINGS کی اجازت نہیں ملی۔")
         }
         if (ctx.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            issues.add("2. پسِ پردہ SMS بھیجنا: فیچر موجود ہے لیکن SEND_SMS کی اجازت بند ہے۔ ایپ کی Settings > Permissions میں جا کر SMS آن کریں۔")
-        }
-        if (ctx.checkSelfPermission(android.Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED ||
-            ctx.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
-            issues.add("3. سم پیکج اور لوڈ الرٹ (0.5s): کوڈ موجود ہے لیکن READ_SMS یا RECEIVE_SMS کی اجازت نہیں ہے۔")
+            issues.add("• پسِ پردہ SMS بھیجنا: SEND_SMS کی اجازت بند ہے۔")
         }
 
         try {
@@ -67,14 +76,16 @@ object TonyDiagnostics {
                 val rsn = o.optString("reason")
                 val fix = o.optString("fix")
                 val tm = o.optString("time")
-                issues.add("• ماڈیول '$mod' ($tm): فیچر موجود ہے لیکن اس وجہ سے نہیں چل رہا -> $rsn ${if (fix.isNotEmpty()) "| حل: $fix" else ""}")
+                issues.add("• ماڈیول '$mod' ($tm): کام نہ کرنے کی وجہ -> $rsn ${if (fix.isNotEmpty()) "| حل: $fix" else ""}")
             }
         } catch (_: Exception) {}
 
-        return if (issues.isEmpty()) {
-            "سر، ٹونی پرو میکس کے تمام فیچرز اور اپڈیٹس بالکل ٹھیک کام کر رہے ہیں، کوئی رکاوٹ یا ایرر نہیں ملا۔"
+        if (issues.isEmpty()) {
+            sb.append("اس وقت تمام فیچرز اور اجازتیں بالکل ٹھیک کام کر رہی ہیں، کوئی ایرر یا رکاوٹ نہیں ملی۔")
         } else {
-            "سر، آپ نے جو فیچرز یا کوڈ اپڈیٹ کیے تھے ان میں یہ مسائل پائے گئے ہیں:\n" + issues.joinToString("\n")
+            sb.append("ان فیچرز میں یہ رکاوٹیں یا پرمیشن کے مسائل پائے گئے ہیں:\n")
+            sb.append(issues.joinToString("\n"))
         }
+        return sb.toString()
     }
 }

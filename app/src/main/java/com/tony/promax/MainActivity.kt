@@ -27,7 +27,7 @@ class MainActivity : AppCompatActivity() {
         try {
             com.startapp.sdk.adsbase.StartAppSDK.init(this, "211833984", false)
             com.startapp.sdk.adsbase.StartAppAd.showSplash(this, savedInstanceState)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں یا Start.io App ID تصدیق کریں") }
                 super.onCreate(savedInstanceState)
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             runOnUiThread {
@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val banner = com.startapp.sdk.ads.banner.Banner(this)
             layout.addView(banner)
-        } catch (_: Exception) {}
+        } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں یا Start.io App ID تصدیق کریں") }
 
         scroll.addView(layout)
         setContentView(scroll)
@@ -224,7 +224,7 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
             try {
                 com.startapp.sdk.adsbase.StartAppAd.showAd(this)
-            } catch (_: Exception) {}
+            } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Start.io Ads", e.message ?: "Init/Show error", "انٹرنیٹ چیک کریں یا Start.io App ID تصدیق کریں") }
         }
     }
 }
