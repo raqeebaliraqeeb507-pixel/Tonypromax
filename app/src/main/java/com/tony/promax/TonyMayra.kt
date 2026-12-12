@@ -50,8 +50,8 @@ object TonyMayra {
         if (offlineMode == "default") { TonySweet.applyTts(t); return }
         try {
             val wantMale = offlineMode == "male"
-            t.setPitch(if (wantMale) 0.95f else 1.18f)
-            t.setSpeechRate(if (wantMale) 1.00f else 0.96f)
+            t.setPitch(if (wantMale) 0.95f else 1.25f)
+            t.setSpeechRate(if (wantMale) 1.00f else 1.05f)
             val voices = t.voices ?: return
             val best = voices.filter { v ->
                 (v.locale.language == "ur" || v.locale.language == "hi") &&
@@ -81,17 +81,17 @@ object TonyMayra {
             setPadding(24, 6, 8, 10)
         }
         val header = TextView(c).apply {
-            text = "▸ آف لائن وائس (مائرہ / ٹونی ککڑ)"
+            text = "▸ آف لائن وائس (شوخ مائرہ / مردانہ)"
             textSize = 15f
             setPadding(8, 16, 8, 16)
             setOnClickListener {
                 val show = panel.visibility != View.VISIBLE
                 panel.visibility = if (show) View.VISIBLE else View.GONE
-                text = if (show) "▾ آف لائن وائس (مائرہ / ٹونی ککڑ)" else "▸ آف لائن وائس (مائرہ / ٹونی ککڑ)"
+                text = if (show) "▾ آف لائن وائس (شوخ مائرہ / مردانہ)" else "▸ آف لائن وائس (شوخ مائرہ / مردانہ)"
             }
         }
         val rg = RadioGroup(c)
-        val items = listOf("default" to "ڈیفالٹ", "mayra" to "مائرہ", "male" to "مردانہ آواز")
+        val items = listOf("mayra" to "شوخ مائرہ (خواتین آواز)", "male" to "مردانہ آواز")
         items.forEach { (id, label) ->
             val rb = RadioButton(c).apply {
                 text = label

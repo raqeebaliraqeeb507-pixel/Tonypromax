@@ -41,9 +41,10 @@ object TonyVoiceStyle {
 
     fun liveVoice(): String = currentVoice
 
-    fun prompt(): String =
-        " | VOICE & TONE: Speak in a natural, youthful, warm, crystal-clear and energetic Urdu voice. " +
-        "Respond immediately without hesitation in 1-2 crisp, friendly sentences."
+    fun prompt(): String = if (currentVoice == "Aoede" || currentVoice == "Leda")
+        " | MYRA SIGNATURE VIBE (MANDATORY): Speak like TikTok viral AI assistant Myra—very sweet, lively, slightly playful, warm and charming young Pakistani girl voice in everyday Urdu. Add natural warmth, gentle smile in tone, lively expressions (like 'جی سر!', 'ابھی کر دیتی ہوں!', 'ارے واہ!'), and strictly use feminine Urdu grammar (کر رہی ہوں، بتاتی ہوں). Never sound robotic or flat."
+    else
+        " | VOICE & TONE: Speak in a natural, confident, warm and energetic male Urdu voice using masculine grammar (کر رہا ہوں، بتاتا ہوں). Respond immediately in 1-2 crisp sentences."
 
     fun detect(texts: List<String>): String? {
         for (t in texts) {

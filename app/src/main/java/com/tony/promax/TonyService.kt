@@ -1151,7 +1151,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Aoede", "Kore")
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
-        val dynamicLivePrompt = (LIVE_PROMPT + VOICE_STYLE + TonyVoiceStyle.prompt() + TonyMayra.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
+        val dynamicLivePrompt = (LIVE_PROMPT + " | EXACT APP UPDATE HISTORY (Read these exact dates & updates when asked about updates): " + TonyBuildUpdates.HISTORY.replace("\n", " ; ") + " | " + VOICE_STYLE + TonyVoiceStyle.prompt() + TonyMayra.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: Your current name is $botName (also respond to Tony). Speak strictly as a ${if (isFemVoice) "female assistant (use feminine Urdu grammar like کرتی ہوں، رہی ہوں)" else "male assistant (use masculine Urdu grammar like کرتا ہوں، رہا ہوں)"}. You are $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
             "Understand ANY Urdu/Hindi speech instantly even with bad pronunciation or noise—If a request is truly unclear or unsupported, say: 'سر، آپ نے جس بارے میں کہا ہے، وہ اس طرح نہیں آپ اس طرح مجھ سے پوچھ سکتے ہیں' with 2 examples. Give immediate, accurate, concise answers in natural Urdu. " +
             "SCREEN READING RULE: Whenever $uName says 'screen dekho' or asks what is on the screen, ALWAYS call start_screen_vision AND immediately read out the exact text/titles/messages returned by the tool in clear Urdu—never just say 'main screen dekh sakta hoon'. " +
@@ -1473,7 +1473,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val st = TonyVoiceStyle.detect(texts) ?: return false
         if (!isAwake && texts.none { findWake(it) != null }) return false
         isAwake = true
-        TonyVoiceStyle.set(this, st)
+        TonySweet.set(this, false); TonyVoiceStyle.set(this, st)
         speakSimple(TonyVoiceStyle.confirm(st))
         return true
     }
@@ -1482,7 +1482,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val st = TonyVoiceStyle.detect(listOf(text)) ?: return false
         if (System.currentTimeMillis() - styleAt < 8000) return true
         styleAt = System.currentTimeMillis()
-        TonyVoiceStyle.set(this, st)
+        TonySweet.set(this, false); TonyVoiceStyle.set(this, st)
         mainHandler.post { liveSleep.run(); speakSimple(TonyVoiceStyle.confirm(st)) }
         return true
     }
