@@ -808,7 +808,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val str = { d: String -> JSONObject().put("type", "STRING").put("description", d) }
         val decl = JSONArray()
             .put(fnDecl("lock_screen", "Locks the phone screen right now. Needs Tony accessibility on.", null, null))
-            .put(fnDecl("set_reminder", "Sets a spoken voice reminder for the user after N minutes (for tomorrow morning 9am calculate minutes from now, default 60). Tony speaks the reminder himself at that time. Params: text (Urdu task description) and minutes (integer).", JSONObject().put("text", str("task description")).put("minutes", str("minutes from now")), listOf("text", "minutes")))
+            .put(fnDecl("set_reminder", "Sets a spoken voice reminder for the user after N minutes (for tomorrow morning 9am calculate minutes from now, default 60). Tony speaks the reminder himself at that time. Params: text (Urdu task description) and minutes (integer).", JSONObject().put("text", str("task description")).put("minutes", str("minutes from now")), "text"))
             .put(fnDecl("lock_app_timer", "Blocks an app for N minutes: whenever it opens, Tony sends the user to Home and shows a message. There is no PIN, fingerprint or voice unlock; it ends only when the time is over. Params: package_or_name (app name or package) and minutes (number, max 1440).", JSONObject().put("package_or_name", str("app name or package")).put("minutes", str("number of minutes")), null))
             .put(fnDecl("torch_control", "Turn the phone flashlight on or off",
                 JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
