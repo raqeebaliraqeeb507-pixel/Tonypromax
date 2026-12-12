@@ -49,7 +49,7 @@ object TonyCall {
     private var receiver: BroadcastReceiver? = null
 
     private val DECLINE = Regex("(نہ\\s*اٹھا|نا\\s*اٹھا|نہیں|نہی|کاٹ|کٹ\\s*کر|ریجیکٹ|\\bna\\s*utha|\\bnahi|\\bnahin|\\bkaat|\\bcut\\b|\\bno\\b|decline|reject|ना\\s*उठा|नहीं|काट|नही)")
-    private val ACCEPT = Regex("(اٹھا\\s*لو|اٹھالو|اٹھاؤ|اٹھا\\s*لیں|ہاں|ہاں جی|جی ہاں|\\butha\\s*lo|\\buthalo|\\bhaan|\\bhan\\b|pick\\s*up|\\bpickup|\\byes\\b|\\bok\\b|okay|उठा\\s*लो|उठालो|हाँ|हां|हा\\b)")
+    private val ACCEPT = Regex("(کال\s*اٹھا|اٹھا\s*لو|اٹھالو|اٹھاؤ|اٹھا\s*لیں|اٹھا\s*لے|ریسیو|یس|کر\s*لو|کرلو|اوکے|جی|ہاں|بالکل|\bcall\s*utha|\butha\s*lo|\buthalo|\buthao|\buthai|\bkar\s*lo|\bkarlo|\bhaan|\bhan\b|\bji\b|\bbilkul|\breceive|pick\s*up|\bpickup|\byes\b|\bok\b|okay|उठा\s*लो|उठालो|उठाओ|कर\s*लो|हाँ|हां|जी|यस|ओके)")
     private val DIGIT = arrayOf("صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو")
 
     private fun has(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -96,7 +96,14 @@ object TonyCall {
             val r = Runnable {
                 if (ringing && !decided) {
                     decided = true; assistInCall = true
-                    try { (ctx.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).acceptRingingCall() } catch (e: Exception) {}
+                    try { try {
+                        if (Build.VERSION.SDK_INT >= 26) (ctx.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).acceptRingingCall()
+                    } catch (_: Exception) {}
+                    try {
+                        val a = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        a.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
+                        a.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
+                    } catch (_: Exception) {} } catch (e: Exception) {}
                     ui.postDelayed({
                         val a = am(ctx); a.mode = AudioManager.MODE_IN_COMMUNICATION; a.isSpeakerphoneOn = true
                         a.setStreamVolume(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
