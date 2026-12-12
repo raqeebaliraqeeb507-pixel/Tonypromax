@@ -49,7 +49,7 @@ object TonyCall {
     private var receiver: BroadcastReceiver? = null
 
     private val DECLINE = Regex("(نہ\\s*اٹھا|نا\\s*اٹھا|نہیں|نہی|کاٹ|کٹ\\s*کر|ریجیکٹ|\\bna\\s*utha|\\bnahi|\\bnahin|\\bkaat|\\bcut\\b|\\bno\\b|decline|reject|ना\\s*उठा|नहीं|काट|नही)")
-    private val ACCEPT = Regex("(کال\s*اٹھا|اٹھا\s*لو|اٹھالو|اٹھاؤ|اٹھا\s*لیں|اٹھا\s*لے|ریسیو|یس|کر\s*لو|کرلو|اوکے|جی|ہاں|بالکل|\bcall\s*utha|\butha\s*lo|\buthalo|\buthao|\buthai|\bkar\s*lo|\bkarlo|\bhaan|\bhan\b|\bji\b|\bbilkul|\breceive|pick\s*up|\bpickup|\byes\b|\bok\b|okay|उठा\s*लो|उठालो|उठाओ|कर\s*लो|हाँ|हां|जी|यस|ओके)")
+    private val ACCEPT = Regex("""(کال\s*اٹھا|اٹھا\s*لو|اٹھالو|اٹھاؤ|اٹھا\s*لیں|اٹھا\s*لے|ریسیو|یس|کر\s*لو|کرلو|اوکے|جی|ہاں|بالکل|\bcall\s*utha|\butha\s*lo|\buthalo|\buthao|\buthai|\bkar\s*lo|\bkarlo|\bhaan|\bhan\b|\bji\b|\bbilkul|\breceive|pick\s*up|\bpickup|\byes\b|\bok\b|okay|उठा\s*लो|उठालो|उठाओ|कर\s*लो|हाँ|हां|जी|यस|ओके)""")
     private val DIGIT = arrayOf("صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو")
 
     private fun has(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
