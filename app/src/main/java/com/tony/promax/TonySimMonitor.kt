@@ -265,6 +265,53 @@ object TonySimMonitor {
         } catch (_: Exception) {}
     }
 
+
+    fun stopFaltuData(c: Context): String {
+        if (android.os.Build.VERSION.SDK_INT < 23) return "سر، یہ فیچر اینڈرائیڈ 6 یا اس سے اوپر چلتا ہے۔"
+        return try {
+            val nsm = c.getSystemService(Context.NETWORK_STATS_SERVICE) as android.app.usage.NetworkStatsManager
+            val now = System.currentTimeMillis()
+            val stats = nsm.querySummary(android.net.ConnectivityManager.TYPE_MOBILE, null, now - 86400000L, now)
+            val usageMap = HashMap<Int, Long>()
+            val bucket = android.app.usage.NetworkStats.Bucket()
+            while (stats.hasNextBucket()) {
+                stats.getNextBucket(bucket)
+                if (bucket.uid > 1000) usageMap[bucket.uid] = (usageMap[bucket.uid] ?: 0L) + bucket.rxBytes + bucket.txBytes
+            }
+            stats.close()
+            val am = c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val pm = c.packageManager
+            val top = usageMap.entries.sortedByDescending { it.value }.take(5)
+            val stoppedNames = ArrayList<String>()
+            var topPkg: String? = null
+            for ((uid, bytes) in top) {
+                if (bytes / MB < 2L) continue
+                val pkgs = pm.getPackagesForUid(uid) ?: continue
+                for (pkg in pkgs) {
+                    if (pkg == c.packageName || pkg.contains("whatsapp") || pkg.contains("google.android.gms")) continue
+                    try { am.killBackgroundProcesses(pkg) } catch (_: Exception) {}
+                    if (topPkg == null) topPkg = pkg
+                    val label = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+                    if (!stoppedNames.contains(label)) stoppedNames.add(label)
+                }
+            }
+            if (stoppedNames.isEmpty()) {
+                "سر، اس وقت بیک گراؤنڈ میں کوئی ایپ فالتو ڈیٹا نہیں کھا رہی۔"
+            } else {
+                if (topPkg != null) {
+                    try {
+                        val i = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + topPkg))
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        c.startActivity(i)
+                    } catch (_: Exception) {}
+                }
+                "جی سر، میں نے " + stoppedNames.joinToString("، ") + " کا بیک گراؤنڈ ڈیٹا پراسیس روک دیا ہے، اور سب سے زیادہ ڈیٹا لینے والی ایپ کی سیٹنگ کھول دی ہے تاکہ آپ اس کا بیک گراؤنڈ ڈیٹا مکمل بند کر سکیں۔"
+            }
+        } catch (_: Exception) {
+            "سر، فالتو ڈیٹا روکنے کے لیے پہلے سیٹنگز میں جا کر Usage Access کی اجازت آن کریں۔"
+        }
+    }
+
     /** the exact spoken answer to "how much data is left" – works offline */
     fun answer(c: Context): String {
         val k = askKind
