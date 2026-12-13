@@ -10,6 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - name: Auto-generate daily TonyBuildUpdates
+        run: |
+          python3 -c '
+          import subprocess
+          log = subprocess.check_output(["git", "log", "-n", "40", "--date=format:%d %b %Y (%A)", "--pretty=format:%ad | %s"]).decode("utf-8").strip()
+          lines = [l.replace(chr(34), "\"").replace("$", "\$") for l in log.splitlines() if l.strip()]
+          open("app/src/main/java/com/tony/promax/TonyBuildUpdates.kt", "w", encoding="utf-8").write("package com.tony.promax\n\nobject TonyBuildUpdates {\n    const val HISTORY = \"" + "\\n".join(lines) + "\"\n}\n")
+          '
+
       - name: Ask AI to Update Code
         env:
           API_KEY: ${{ secrets.GEMINI_API_KEY }}
