@@ -221,6 +221,50 @@ object TonySimMonitor {
         schedule(c)
     }
 
+
+    fun scanInbox(c: Context) {
+        try {
+            if (ContextCompat.checkSelfPermission(c, android.Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return
+            val sp = p(c)
+            if (sp.getLong("total", 0L) > 0L) return
+            val cur = c.contentResolver.query(
+                android.net.Uri.parse("content://sms/inbox"),
+                arrayOf("address", "body", "date"),
+                null, null, "date DESC LIMIT 80"
+            ) ?: return
+            cur.use { cu ->
+                while (cu.moveToNext()) {
+                    val addr = cu.getString(0) ?: ""
+                    val body = cu.getString(1) ?: ""
+                    val dt = cu.getLong(2)
+                    if (!sp.contains("bal100")) {
+                        val mo = parseMoney(addr, body)
+                        if (mo?.balance != null) saveBalance(c, mo.balance)
+                    }
+                    val k = parse(addr, body)
+                    if (k != null) {
+                        val total = (k.mb * MB).toLong()
+                        var usedEst = 0L
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                                val nsm = c.getSystemService(Context.NETWORK_STATS_SERVICE) as android.app.usage.NetworkStatsManager
+                                val bucket = nsm.querySummaryForDevice(android.net.ConnectivityManager.TYPE_MOBILE, null, dt, System.currentTimeMillis())
+                                usedEst = maxOf(0L, bucket.rxBytes + bucket.txBytes)
+                            }
+                        } catch (_: Exception) {}
+                        var mask = 0
+                        for (i in LEVELS.indices) if (LEVELS[i].toLong() * GB >= total) mask = mask or (1 shl i)
+                        sp.edit().putLong("total", total).putLong("used", usedEst).putLong("last", counter())
+                            .putInt("announced", mask).putString("name", k.name ?: "").putString("minutes", k.minutes ?: "").putInt("days", k.days)
+                            .putLong("when", dt).apply()
+                        schedule(c)
+                        break
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     /** the exact spoken answer to "how much data is left" – works offline */
     fun answer(c: Context): String {
         val k = askKind
@@ -236,6 +280,7 @@ object TonySimMonitor {
 
     /** which package is active, size, data left, minutes and expiry – from the recorded activation SMS */
     private fun pkgAnswer(c: Context): String {
+        scanInbox(c)
         val sp = p(c)
         val total = sp.getLong("total", 0L)
         if (total <= 0L) return "سر، ابھی میرے پاس کسی پیکج کا ریکارڈ نہیں ہے۔ جب پیکج کا پیغام آئے گا تو میں خود ریکارڈ شروع کر دوں گا۔"
@@ -247,8 +292,10 @@ object TonySimMonitor {
         val sb = StringBuilder("سر، ")
         if (name.isNotEmpty()) sb.append("آپ کا ").append(name).append(" پیکج لگا ہوا ہے۔ ") else sb.append("آپ کا پیکج لگا ہوا ہے۔ ")
         sb.append("اس میں ").append(sizeText(total.toDouble() / MB)).append(" ڈیٹا تھا، ")
+        val used = sp.getLong("used", 0L)
         val r = remaining(c)
-        if (r <= 0L) sb.append("جو اب ختم ہو چکا ہے۔ ") else sb.append("اور تقریباً ").append(remText(r)).append(" باقی ہے۔ ")
+        sb.append("جس میں سے تقریباً ").append(remText(used)).append(" خرچ ہو چکی ہے، ")
+        if (r <= 0L) sb.append("اور اب ڈیٹا ختم ہو چکا ہے۔ ") else sb.append("اور تقریباً ").append(remText(r)).append(" باقی ہے۔ ")
         if (mins.isNotEmpty()) sb.append("اس میں ").append(mins).append(" منٹ تھے۔ ")
         if (days > 0 && at > 0L) {
             val exp = at + days * 86400000L
@@ -271,6 +318,7 @@ object TonySimMonitor {
     }
 
     private fun dataAnswer(c: Context): String {
+        scanInbox(c)
         if (p(c).getLong("total", 0L) <= 0L) return "سر، ابھی میرے پاس کسی پیکج کا ریکارڈ نہیں ہے۔ جب پیکج کا پیغام آئے گا تو میں خود ریکارڈ شروع کر دوں گا۔"
         update(c)
         val r = remaining(c)
@@ -343,7 +391,7 @@ object TonySimMonitor {
             val say: String? = if (k != null) { activate(c, k); summary(k) } else if (mo != null && mo.loaded != null) loadSummary(mo) else null
             if (say == null) { fin(); return }
             ui.postDelayed({ fin() }, 9500L)
-            speak(c, say, fin, 2500L)
+            speak(c, say, fin, 0L)
         } catch (e: Exception) { fin() }
     }
 
