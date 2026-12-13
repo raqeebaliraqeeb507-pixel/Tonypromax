@@ -392,7 +392,7 @@ class LiveClient(
 
     fun sendText(t: String) {
         if (!ready) return
-        ws?.send("{\"realtimeInput\":{\"text\":" + JSONObject.quote(t) + "}}")
+        TonyLiveRollingMemory.touchSpeech(); ws?.send("{\"realtimeInput\":{\"text\":" + JSONObject.quote(t) + "}}")
     }
 
     fun sendToolResult(id: String, name: String, result: String) {

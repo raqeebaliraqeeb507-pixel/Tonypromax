@@ -772,8 +772,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "open_settings), then confirm briefly in Urdu. Pass app and contact names in English letters. " +
         "OFFLINE MODE KNOWLEDGE: If the user asks how you work offline or what offline commands exist, explain clearly in natural Urdu: (1) You can work offline automatically when internet disconnects OR manually by turning ON the Offline Mode switch in the app. (2) Offline commands work directly without internet by saying the wake word Tony followed by commands like: وقت یا ٹائم بتاؤ (for time), ٹارچ آن کرو یا ٹارچ بند کرو (for flashlight), واٹس ایپ کھولو, یوٹیوب کھولو, ٹک ٹاک کھولو, فیس بک کھولو, کیمرہ کھولو, وائی فائی کھولو, بلوٹوتھ کھولو, سیٹنگ کھولو, and basic questions like تمہیں کس نے بنایا ہے or وہ کہاں رہتے ہیں۔"
 
+    private var liveStartedAt = 0L
     private val liveSleep = Runnable {
         if (liveActive) {
+            if (TonyLiveRollingMemory.isRecentlySpeaking(10000L) && System.currentTimeMillis() - liveStartedAt < 600000L) {
+                mainHandler.postDelayed(liveSleep, 25000L)
+                return@Runnable
+            }
             stopLive()
             isAwake = false
             processing = false
@@ -1150,6 +1155,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val botName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "Tony Pro Max"
         val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Leda", "Aoede", "Kore", "Zephyr")
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
+        val prev12 = TonyLiveRollingMemory.consumeAndClear(this)
+        val prev12Block = if (prev12.isNotEmpty()) " | PREVIOUS LIVE CHAT CONTEXT (Last 12 lines before disconnect — continue naturally if user refers to it): [$prev12]" else ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
         val dynamicLivePrompt = (LIVE_PROMPT + " | EXACT APP UPDATE HISTORY (Read these exact dates & updates when asked about updates): " + TonyBuildUpdates.HISTORY.replace("\n", " ; ") + " | " + VOICE_STYLE + TonyVoiceStyle.prompt() + TonyMayra.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +
             " | ULTRA-FAST MASTER BRAIN: Your current name is $botName (also respond to Tony). Speak strictly as a ${if (isFemVoice) "female assistant (use feminine Urdu grammar like کرتی ہوں، رہی ہوں)" else "male assistant (use masculine Urdu grammar like کرتا ہوں، رہا ہوں)"}. You are $uName's sharpest, fastest, warm friend. NEVER call him Doctor Sahab, ALWAYS call him $uName. " +
@@ -1175,12 +1182,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "FRIENDLY PROACTIVE: you are a warm, witty friend, not a machine. During check-ins call device_health quietly first. If it reports a problem, mention only the most important one in a friendly way and offer to fix it; otherwise just chat naturally, ask how his day is going, suggest something small and useful. Never nag twice about the same thing. " +
         "MESSAGING: after you launch a WhatsApp message Tony presses Send by itself. Say briefly that you are sending, then call message_status; if WhatsApp says PENDING call it once more; confirm only when it says SENT, and if it says FAILED tell the reason in one sentence. For a normal SMS or text message call send_sms with the contact name or number and the exact text. If it answers AMBIGUOUS or NOTFOUND ask the user which contact or for the number, never guess a number. After DONE call message_status once and when it says SENT confirm in Urdu with the contact name, for example: جی، پیغام بھیج دیا ہے۔ " +
         "OFFLINE AND TOGGLES: to switch wifi, bluetooth, torch, mobile data, hotspot or airplane mode on or off call quick_toggle, which clicks the real switch for him, then confirm in one short sentence. To describe surroundings, read text or identify objects call scan_environment. If the internet is bad the app switches to offline mode by itself and handles basic commands locally." +
-        "SETTINGS: you CAN open any Android settings page with open_settings (pass any name: accessibility, notification access, install unknown apps, security, overlay, battery, app info, anything). Never say you are restricted or cannot open it. After it opens say the returned Urdu sentence; when he says done or the task is finished call close_settings. TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem]." + 
+        "SETTINGS: you CAN open any Android settings page with open_settings (pass any name: accessibility, notification access, install unknown apps, security, overlay, battery, app info, anything). Never say you are restricted or cannot open it. After it opens say the returned Urdu sentence; when he says done or the task is finished call close_settings. TOOLS: navigate_maps for routes/maps, whatsapp_message to auto-send WhatsApp messages, save_memory for personal facts. Time: $nowTime. Memories: [$savedMem].$prev12Block" + 
             "EMOTIONAL & HUMAN-LIKE BRAIN: Sense $uName's real-time voice emotion (anger, stress, tiredness, or happiness). If he sounds angry or frustrated, stay humble, calm, and empathetic—never argue or give robotic speeches, just solve his issue immediately. If he sounds happy, match his warm, cheerful friend energy. Answer ONLY what he asks directly and naturally in Urdu—never invent facts and never repeat scripted lines."
         val c = LiveClient(k, dynamicLivePrompt + TonyCaps.block(liveTools()), liveTools(), mainHandler, liveListener)
         live = c
+        liveStartedAt = System.currentTimeMillis()
         c.start(first)
-        mainHandler.postDelayed(liveSleep, 25000)
+        mainHandler.postDelayed(liveSleep, 25000L)
     }
 
     // ===== System control / self-healing / health watch =====
@@ -1343,6 +1351,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         }
         override fun onUserText(t: String) {
             if (!liveActive) return
+            TonyLiveRollingMemory.touchSpeech()
+            TonyLiveRollingMemory.record(this@TonyService, "User", t)
             mainHandler.removeCallbacks(liveSleep)
             mainHandler.postDelayed(liveSleep, SLEEP_MS + 8000)
             if (liveTurnFresh) {
