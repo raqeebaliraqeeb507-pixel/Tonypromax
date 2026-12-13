@@ -1148,7 +1148,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         else "Greet me with exactly these Urdu words and nothing else: جی کیا حکم ہے سر"
         val uName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("user_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "ڈاکٹر رقیب علی"
         val botName = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().takeIf { !it.isNullOrEmpty() } ?: "Tony Pro Max"
-        val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Aoede", "Kore")
+        val isFemVoice = TonyVoiceStyle.liveVoice() in listOf("Leda", "Aoede", "Kore", "Zephyr")
         val savedMem = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("long_memory", "") ?: ""
         val nowTime = java.text.SimpleDateFormat("hh:mm a, EEEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date())
         val dynamicLivePrompt = (LIVE_PROMPT + " | EXACT APP UPDATE HISTORY (Read these exact dates & updates when asked about updates): " + TonyBuildUpdates.HISTORY.replace("\n", " ; ") + " | " + VOICE_STYLE + TonyVoiceStyle.prompt() + TonyMayra.prompt()).replace("ڈاکٹر صاحب", uName).replace("Doctor Sahab", uName) +

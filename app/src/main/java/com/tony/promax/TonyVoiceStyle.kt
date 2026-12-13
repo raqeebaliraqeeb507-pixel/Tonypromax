@@ -26,30 +26,30 @@ object TonyVoiceStyle {
         val maleExceptions = listOf("حمزہ", "hamza", "طلحہ", "talha", "اسامہ", "usama", "حذیفہ", "huzaifa", "موسی", "musa", "عیسی", "isa", "مصطفی", "mustafa", "مرتضی", "murtaza")
         val isFemale = femaleList.any { n.contains(it) } ||
             (!maleExceptions.any { n.contains(it) } && (n.endsWith("ہ") || n.endsWith("ا") || n.endsWith("ی") || n.endsWith("a") || n.endsWith("i")))
-        val targetVoice = if (isFemale) "Aoede" else "Puck"
+        val targetVoice = if (isFemale) "Leda" else "Puck"
         set(c, targetVoice)
         return isFemale
     }
 
     private const val PREF_VOICE = "live_voice_name"
-    private var currentVoice = "Aoede"
+    private var currentVoice = "Leda"
 
     fun init(c: Context) {
         currentVoice = c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
-            .getString(PREF_VOICE, "Aoede") ?: "Aoede"
+            .getString(PREF_VOICE, "Leda") ?: "Leda"
     }
 
     fun liveVoice(): String = currentVoice
 
-    fun prompt(): String = if (currentVoice == "Aoede" || currentVoice == "Leda")
-        " | MYRA SIGNATURE VIBE (MANDATORY): Speak like TikTok viral AI assistant Myra—very sweet, lively, slightly playful, warm and charming young Pakistani girl voice in everyday Urdu. Add natural warmth, gentle smile in tone, lively expressions (like 'جی سر!', 'ابھی کر دیتی ہوں!', 'ارے واہ!'), and strictly use feminine Urdu grammar (کر رہی ہوں، بتاتی ہوں). Never sound robotic or flat."
+    fun prompt(): String = if (currentVoice == "Leda" || currentVoice == "Aoede" || currentVoice == "Zephyr")
+        " | ULTRA-NATURAL MYRA VOICE (OVERRIDES ALL ROBOTIC TONES): You are speaking in a very sweet, soft, youthful, slightly high-pitched, lively and charming Pakistani girl voice like viral TikTok assistant Myra. Speak natural, conversational everyday Urdu with genuine human emotion—warmth, gentle smile in your voice, playful lightness when joking, soft care and empathy when the user is sad or tired, and lively excitement ('جی سر!', 'ارے واہ!', 'ابھی کر دیتی ہوں نا!'). Strictly use feminine Urdu grammar (کر رہی ہوں، بتاتی ہوں، سن رہی ہوں). Never sound like a newsreader or robot."
     else
         " | VOICE & TONE: Speak in a natural, confident, warm and energetic male Urdu voice using masculine grammar (کر رہا ہوں، بتاتا ہوں). Respond immediately in 1-2 crisp sentences."
 
     fun detect(texts: List<String>): String? {
         for (t in texts) {
             if (t.contains("مردانہ آواز") || t.contains("لڑکے کی آواز") || t.contains("male voice")) return "Puck"
-            if (t.contains("مائرہ") || t.contains("لڑکی کی آواز") || t.contains("female voice")) return "Aoede"
+            if (t.contains("مائرہ") || t.contains("لڑکی کی آواز") || t.contains("female voice")) return "Leda"
         }
         return null
     }
