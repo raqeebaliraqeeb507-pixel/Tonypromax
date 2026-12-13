@@ -232,7 +232,6 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             }
         }
         }
-    }
 
     private fun onCallRinging() {
         if (!TonyCall.enabled(this)) { onCallRingingLegacy(); return }
@@ -1773,3 +1772,4 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val act = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
         return launch(Intent(act, Uri.parse("tel:" + Uri.encode(number))), "کال نہیں ہو سکی")
     }
+}
