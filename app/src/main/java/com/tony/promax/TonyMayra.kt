@@ -46,25 +46,26 @@ object TonyMayra {
     }
 
     fun applyTts(t: TextToSpeech) {
-        TonySweet.applyTts(t)
-        if (offlineMode == "default") { TonySweet.applyTts(t); return }
         try {
             val wantMale = offlineMode == "male"
-            t.setPitch(if (wantMale) 0.95f else 1.30f)
-            t.setSpeechRate(if (wantMale) 1.00f else 1.05f)
+            t.setPitch(if (wantMale) 0.88f else 1.28f)
+            t.setSpeechRate(if (wantMale) 0.98f else 1.05f)
             val voices = t.voices ?: return
-            val best = voices.filter { v ->
+            val pool = voices.filter { v ->
                 (v.locale.language == "ur" || v.locale.language == "hi") &&
                     !v.features.contains("notInstalled")
-            }.maxByOrNull { v ->
+            }
+            val best = pool.maxByOrNull { v ->
                 var sc = v.quality
-                if (v.locale.language == "ur") sc += 150
-                if (!v.isNetworkConnectionRequired) sc += 50
+                if (!v.isNetworkConnectionRequired) sc += 60
                 val n = v.name.lowercase(Locale.ROOT)
                 if (wantMale) {
-                    if (n.contains("male") && !n.contains("female")) sc += 80
+                    if (n.contains("female") || n.contains("urf") || n.contains("hia") || n.contains("hic")) sc -= 5000
+                    if ((n.contains("male") && !n.contains("female")) || n.contains("urm") || n.contains("hie") || n.contains("hid")) sc += 1000
                 } else {
-                    if (n.contains("female")) sc += 80
+                    if (v.locale.language == "ur") sc += 120
+                    if (n.contains("female") || n.contains("urf") || n.contains("hia") || n.contains("hic")) sc += 500
+                    if ((n.contains("male") && !n.contains("female")) || n.contains("urm") || n.contains("hie") || n.contains("hid")) sc -= 5000
                 }
                 sc
             }
