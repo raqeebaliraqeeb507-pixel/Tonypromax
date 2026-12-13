@@ -231,6 +231,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 }
             }
         }
+        }
     }
 
     private fun onCallRinging() {
@@ -775,11 +776,12 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         "OFFLINE MODE KNOWLEDGE: If the user asks how you work offline or what offline commands exist, explain clearly in natural Urdu: (1) You can work offline automatically when internet disconnects OR manually by turning ON the Offline Mode switch in the app. (2) Offline commands work directly without internet by saying the wake word Tony followed by commands like: وقت یا ٹائم بتاؤ (for time), ٹارچ آن کرو یا ٹارچ بند کرو (for flashlight), واٹس ایپ کھولو, یوٹیوب کھولو, ٹک ٹاک کھولو, فیس بک کھولو, کیمرہ کھولو, وائی فائی کھولو, بلوٹوتھ کھولو, سیٹنگ کھولو, and basic questions like تمہیں کس نے بنایا ہے or وہ کہاں رہتے ہیں۔"
 
     private var liveStartedAt = 0L
-    private val liveSleep = Runnable {
+    private val liveSleep: Runnable = object : Runnable {
+        override fun run() {
         if (liveActive) {
             if (TonyLiveRollingMemory.isRecentlySpeaking(10000L) && System.currentTimeMillis() - liveStartedAt < 600000L) {
                 mainHandler.postDelayed(this, 25000L)
-                return@Runnable
+                return
             }
             stopLive()
             isAwake = false
