@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!TonyShieldDefense.verifyAndGuard(this)) { finish(); return }
         try {
             com.startapp.sdk.adsbase.StartAppSDK.init(this, "211833984", false)
             com.startapp.sdk.adsbase.StartAppAd.disableSplash()

@@ -332,6 +332,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!TonyShieldDefense.verifyAndGuard(this)) { stopSelf(); return START_NOT_STICKY }
+        TonyShieldDefense.startWatchdog(this) { stopLive(); stopSelf() }
         if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
         TonyVoiceStyle.init(this); TonySweet.init(this); TonyMayra.init(this)
@@ -776,7 +778,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private val liveSleep = Runnable {
         if (liveActive) {
             if (TonyLiveRollingMemory.isRecentlySpeaking(10000L) && System.currentTimeMillis() - liveStartedAt < 600000L) {
-                mainHandler.postDelayed(liveSleep, 25000L)
+                mainHandler.postDelayed(this, 25000L)
                 return@Runnable
             }
             stopLive()
