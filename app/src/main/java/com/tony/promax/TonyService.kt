@@ -1773,4 +1773,3 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val act = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
         return launch(Intent(act, Uri.parse("tel:" + Uri.encode(number))), "کال نہیں ہو سکی")
     }
-}
