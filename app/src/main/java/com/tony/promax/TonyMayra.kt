@@ -45,19 +45,22 @@ object TonyMayra {
         return " | VOICE STYLE: speak in a light, gentle, polite young female voice in natural everyday Urdu, 1 to 2 short sentences, warm and unhurried, using feminine grammar (بول رہی ہوں). "
     }
 
+    private var lastAppliedMode = ""
     fun applyTts(t: TextToSpeech) {
         try {
             val wantMale = offlineMode == "male"
-            t.setPitch(if (wantMale) 0.88f else 1.28f)
-            t.setSpeechRate(if (wantMale) 0.98f else 1.05f)
+            t.setPitch(if (wantMale) 0.88f else 1.26f)
+            t.setSpeechRate(if (wantMale) 0.98f else 1.04f)
+            if (lastAppliedMode == offlineMode) return
+            lastAppliedMode = offlineMode
             val voices = t.voices ?: return
             val pool = voices.filter { v ->
                 (v.locale.language == "ur" || v.locale.language == "hi") &&
-                    !v.features.contains("notInstalled")
+                    !v.features.contains("notInstalled") &&
+                    !v.isNetworkConnectionRequired
             }
             val best = pool.maxByOrNull { v ->
                 var sc = v.quality
-                if (!v.isNetworkConnectionRequired) sc += 60
                 val n = v.name.lowercase(Locale.ROOT)
                 if (wantMale) {
                     if (n.contains("female") || n.contains("urf") || n.contains("hia") || n.contains("hic")) sc -= 5000
@@ -69,8 +72,12 @@ object TonyMayra {
                 }
                 sc
             }
-            if (best != null) t.voice = best
-        } catch (_: Exception) { }
+            if (best != null) {
+                try { t.voice = best } catch (_: Exception) { t.setLanguage(Locale("ur", "PK")) }
+            }
+        } catch (_: Exception) {
+            try { t.setLanguage(Locale("ur", "PK")) } catch (_: Exception) { }
+        }
     }
 
     fun buildOfflineBox(c: Context): View {
@@ -98,7 +105,7 @@ object TonyMayra {
                 text = label
                 isChecked = offlineMode == id
                 setOnClickListener {
-                    setOffline(c, id)
+                    lastAppliedMode = ""; setOffline(c, id)
                     android.widget.Toast.makeText(c, "آف لائن آواز منتخب: " + label, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
