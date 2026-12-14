@@ -132,7 +132,7 @@ object TonyOffline {
     }
 
     private fun speak(t: String) {
-        muteUntil = System.currentTimeMillis() + 3500L + t.length * 80L
+        muteUntil = System.currentTimeMillis() + 1500L + t.length * 40L
         ui.post { try { say(t) } catch (e: Exception) { } }
     }
 
@@ -231,7 +231,7 @@ object TonyOffline {
 
     private fun wakeRegex(): Regex {
         val raw = ctx.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
-        val baseNames = "tony|toni|tonny|ٹونی|ٹوني|ٹانی|टोनी|टॉनी|टोणी"
+        val baseNames = "tony|toni|tonny|toney|ٹونی|ٹوني|ٹانی|टोनी|टॉनी|टोणी|टूनी|तुनी|तोनी|टौनी|धोनी|टनी"
         val names = if (raw.length >= 2) Regex.escape(raw.lowercase()) + "|" + baseNames else baseNames
         return Regex("(" + names + ")")
     }
@@ -259,7 +259,7 @@ object TonyOffline {
     // ---------------- local intents ----------------
     private val ON = listOf("on", "चालू", "ऑन", "खोल", "शुरू", "जला", "चला", "आन", "آن", "چالو", "کھول", "جلا", "چلا")
     private val OFF = listOf("off", "बंद", "बन्द", "ऑफ", "बुझा", "آف", "بند", "بجھا")
-    private val TORCH = listOf("torch", "flashlight", "light", "batti", "लाइट", "बत्ती", "لائٹ", "بتی", "टॉर्च", "टार्च", "टोर्च", "फ्लैशलाइट", "ٹارچ", "ٹورچ")
+    private val TORCH = listOf("torch", "flashlight", "light", "batti", "लाइट", "बत्ती", "لائٹ", "بتی", "टॉर्च", "टार्च", "टोर्च", "फ्लैशलाइट", "फ्लैश", "फ्लेश", "फ्लैस", "ٹارچ", "ٹورچ", "فلیش")
     private val WIFI = listOf("wifi", "wi-fi", "वाईफाई", "वाई फाई", "वाइफाई", "वायफाय", "وائی فائی", "وائفائی")
     private val BT = listOf("bluetooth", "ब्लूटूथ", "ब्लू टूथ", "بلوٹوتھ")
     private val CALL = listOf("call", "कॉल", "फोन", "फ़ोन", "کال", "فون")
@@ -330,8 +330,16 @@ object TonyOffline {
             return modelStatus()
         }
         if (has(t, TORCH)) {
-            val v = onOff(t) ?: "on"
-            return run("torch_control", JSONObject().put("on", v == "on"))
+            val v = (onOff(t) ?: "on") == "on"
+            val r = run("torch_control", JSONObject().put("on", v))
+            if (r.uppercase().startsWith("ERROR")) {
+                try {
+                    val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                    val id = cm.cameraIdList.firstOrNull()
+                    if (id != null) { cm.setTorchMode(id, v); return if (v) "فلیش لائٹ آن کر دی ہے" else "فلیش لائٹ بند کر دی ہے" }
+                } catch (_: Exception) {}
+            }
+            return r
         }
         if (has(t, WIFI)) return setRadio("wifi", onOff(t) ?: "on")
         if (has(t, BT)) return setRadio("bluetooth", onOff(t) ?: "on")
