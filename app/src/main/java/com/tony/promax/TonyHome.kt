@@ -485,6 +485,36 @@ object TonyHome {
                 Color.argb((230 * dim).toInt(), 160, 240, 255)
             )
 
+            // 3. کیوبک باکس کے بالکل نیچے کمپیوٹر پر ٹائپنگ کرتا ہوا چھوٹا AI روبوٹ
+            val ry = cy + R * 0.64f
+            val tapL = sin(orbitPhase * 8f) * 2.6f * d
+            val tapR = -sin(orbitPhase * 8f) * 2.6f * d
+            val bob = sin(orbitPhase * 2.5f) * 1.1f * d
+            // ڈیسک
+            fillPaint.color = Color.argb((180 * dim).toInt(), 30, 41, 59)
+            cv.drawRoundRect(cx - 34f * d, ry + 16f * d, cx + 34f * d, ry + 20f * d, 3f * d, 3f * d, fillPaint)
+            // روبوٹ جسم اور سر
+            fillPaint.color = Color.argb((220 * dim).toInt(), 51, 65, 85)
+            cv.drawRoundRect(cx - 11f * d, ry - 4f * d + bob, cx + 11f * d, ry + 15f * d, 5f * d, 5f * d, fillPaint)
+            cv.drawRoundRect(cx - 10f * d, ry - 21f * d + bob, cx + 10f * d, ry - 6f * d + bob, 6f * d, 6f * d, fillPaint)
+            // چمکتی نیلی آنکھیں
+            fillPaint.color = accent
+            cv.drawCircle(cx - 4f * d, ry - 14f * d + bob, 1.8f * d, fillPaint)
+            cv.drawCircle(cx + 4f * d, ry - 14f * d + bob, 1.8f * d, fillPaint)
+            // لیپ ٹاپ اسکرین
+            fillPaint.color = Color.argb((235 * dim).toInt(), 14, 165, 233)
+            cv.drawRoundRect(cx - 15f * d, ry + 1f * d, cx + 15f * d, ry + 15f * d, 3f * d, 3f * d, fillPaint)
+            fillPaint.color = Color.WHITE
+            cv.drawCircle(cx, ry + 8f * d, 1.8f * d, fillPaint)
+            // ٹائپنگ کرتے ہوئے بازو اور ہاتھ
+            strokePaint.color = Color.argb((230 * dim).toInt(), 148, 163, 184)
+            strokePaint.strokeWidth = 2.6f * d
+            cv.drawLine(cx - 10f * d, ry + 1f * d + bob, cx - 9f * d, ry + 12f * d + tapL, strokePaint)
+            cv.drawLine(cx + 10f * d, ry + 1f * d + bob, cx + 9f * d, ry + 12f * d + tapR, strokePaint)
+            fillPaint.color = accent
+            cv.drawCircle(cx - 9f * d, ry + 13f * d + tapL, 2.1f * d, fillPaint)
+            cv.drawCircle(cx + 9f * d, ry + 13f * d + tapR, 2.1f * d, fillPaint)
+
             path.reset()
             val irx = sx * 0.52f; val iry = sy * 0.52f
             val topY = cy - gap + floatY * 1.3f
