@@ -32,3 +32,13 @@ jobs:
         with:
           name: TonyProMax-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build Signed Release APK for App Stores
+        run: |
+          keytool -genkeypair -v -keystore tony-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias tonykey -storepass tonypromax123 -keypass tonypromax123 -dname "CN=TonyProMax, OU=Dev, O=Tony, L=Haroonabad, ST=Punjab, C=PK"
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=$(pwd)/tony-release.jks -Pandroid.injected.signing.store.password=tonypromax123 -Pandroid.injected.signing.key.alias=tonykey -Pandroid.injected.signing.key.password=tonypromax123
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TonyProMax-Signed-Release-APK
+          path: app/build/outputs/apk/release/*.apk
