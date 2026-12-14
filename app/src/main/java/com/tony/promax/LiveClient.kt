@@ -74,7 +74,7 @@ class LiveClient(
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
     private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).retryOnConnectionFailure(true)
         .readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
@@ -100,8 +100,8 @@ class LiveClient(
                 var u = "https://$HOST/v1beta/models?pageSize=200"
                 if (!hdr) u += "&key=" + URLEncoder.encode(key, "UTF-8")
                 c = URL(u).openConnection() as HttpURLConnection
-                c.connectTimeout = 8000
-                c.readTimeout = 8000
+                c.connectTimeout = 2500
+                c.readTimeout = 2500
                 if (hdr) c.setRequestProperty("x-goog-api-key", key)
                 if (c.responseCode != 200) continue
                 val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("models")
