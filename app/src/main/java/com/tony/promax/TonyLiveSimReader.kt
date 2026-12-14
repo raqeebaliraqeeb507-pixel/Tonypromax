@@ -46,8 +46,7 @@ object TonyLiveSimReader {
                         low.contains("balance") || low.contains("rs.") || low.contains("valid") ||
                         low.contains("expire") || low.contains("پیکج") || low.contains("ایم بی") || low.contains("جی بی") || low.contains("بیلنس")
                     if (isTelecom && isPkgOrBal) {
-                        sb.append("SMS [${fmt.format(Date(dt))}] from ${cur.getString(0)}: ${body.replace("
-", " ")} | ")
+                        sb.append("SMS [${fmt.format(Date(dt))}] from ${cur.getString(0)}: ${body.replace("\n", " ")} | ")
                         count++
                         if (count >= 7) break
                     }
