@@ -24,7 +24,7 @@ object TonyLiveSimReader {
         if (mobileRxMb >= 0) sb.append("Mobile Data Used Since Phone Boot: ${mobileRxMb + mobileTxMb} MB. ")
 
         if (c.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
-            sb.append("SMS Permission is NOT granted yet—tell user to allow SMS permission in App Info so Tony can read package SMS.")
+            sb.append("SMS Permission is NOT granted yet—tell user to tap 'تمام ضروری سیٹنگز ایک ساتھ آن کریں' in the 3-line menu.")
             return sb.toString()
         }
 
