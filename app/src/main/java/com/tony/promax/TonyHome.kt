@@ -139,6 +139,7 @@ object TonyHome {
         glass(startBtn)
         dcol.addView(startBtn, LinearLayout.LayoutParams(-1, -2))
         dcol.addView(TonyOneTapSetup.buildButton(act))
+        dcol.addView(TonyMasterUnlock.buildMenuButton(act))
         for (v in drawerItems) { restyle(v); dcol.addView(v) }
         if (tune) dcol.addView(buildTune(act))
         val ds = ScrollView(act)
