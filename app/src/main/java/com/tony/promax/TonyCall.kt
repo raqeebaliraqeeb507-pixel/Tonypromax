@@ -167,7 +167,53 @@ object TonyCall {
         t.speak(text, TextToSpeech.QUEUE_FLUSH, p, "tonycall")
     }
 
+    private val U_ONES = arrayOf("زیرو", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو", "دس", "گیارہ", "بارہ", "تیرہ", "چودہ", "پندرہ", "سولہ", "سترہ", "اٹھارہ", "انیس")
+    private val U_2D = arrayOf(
+        "زیرو زیرو","زیرو ایک","زیرو دو","زیرو تین","زیرو چار","زیرو پانچ","زیرو چھ","زیرو سات","زیرو آٹھ","زیرو نو",
+        "دس","گیارہ","بارہ","تیرہ","چودہ","پندرہ","سولہ","سترہ","اٹھارہ","انیس",
+        "بیس","اکیس","بائیس","تئیس","چوبیس","پچیس","چھبیس","ستائیس","اٹھائیس","انتیس",
+        "تیس","اکتیس","بتیس","تینتیس","چونتیس","پینتیس","چھتیس","سینتیس","اڑتیس","انتالیس",
+        "چالیس","اکتالیس","بیالیس","تینتالیس","چوالیس","پینتالیس","چھیالیس","سینتالیس","اڑتالیس","انچاس",
+        "پچاس","اکاون","باون","ترپن","چون","پچپن","چھپن","ستاون","اٹھاون","انسٹھ",
+        "ساٹھ","اکسٹھ","باسٹھ","تریسٹھ","چونسٹھ","پینسٹھ","چھیاسٹھ","سڑسٹھ","اڑسٹھ","انہتر",
+        "ستر","اکہتر","بہتر","تہتر","چوہتر","پچتر","چھہتر","ستتر","اٹھتر","اناسی",
+        "اسی","اکیاسی","بیاسی","تراسی","چوراسی","پچاسی","چھیاسی","ستاسی","اٹھاسی","نواسی",
+        "نوے","اکیانوے","بانوے","تریانوے","چورانوے","پچانوے","چھیانوے","ستانوے","اٹھانوے","ننانوے"
+    )
+
+    private fun urduGroup(s: String): String {
+        if (s.length == 2) {
+            val v = s.toIntOrNull() ?: return s
+            return if (v in 0..99) U_2D[v] else s
+        }
+        if (s.length == 3) {
+            val h = s[0] - '0'
+            val rem = s.substring(1).toIntOrNull() ?: 0
+            val head = if (h == 0) "زیرو" else "${U_ONES[h]} سو"
+            return if (rem == 0) head else "$head ${U_2D[rem]}"
+        }
+        if (s.length == 4) {
+            val d1 = s[0] - '0'
+            val d2 = s[1] - '0'
+            val rem = s.substring(2).toIntOrNull() ?: 0
+            val p1 = if (d1 == 0) "زیرو" else U_ONES[d1]
+            val p2 = if (d2 == 0) "زیرو" else "${U_ONES[d2]} سو"
+            val tail = if (rem == 0) "" else " ${U_2D[rem]}"
+            return "$p1 $p2$tail".trim()
+        }
+        return s.map { if (it in '0'..'9') DIGIT[it - '0'] else it.toString() }.joinToString(" ")
+    }
+
     private fun digits(n: String): String {
+        var d = n.filter { it in '0'..'9' }
+        if (d.startsWith("92") && d.length == 12) d = "0" + d.substring(2)
+        if (d.length == 11 && d.startsWith("03")) {
+            val g1 = urduGroup(d.substring(0, 4))
+            val g2 = urduGroup(d.substring(4, 6))
+            val g3 = urduGroup(d.substring(6, 8))
+            val g4 = urduGroup(d.substring(8, 11))
+            return "$g1، $g2، $g3، $g4"
+        }
         val parts = ArrayList<String>()
         for (ch in n) { if (ch in '0'..'9') parts.add(DIGIT[ch - '0']) else if (ch == '+') parts.add("پلس") }
         return parts.joinToString("، ")
