@@ -29,10 +29,10 @@ import java.util.Locale
  * and listens 6 s for pick up / decline. Everything is restored afterwards.
  */
 object TonyCall {
-    private const val RING_WAIT = 8000L
+    private const val RING_WAIT = 7000L
     @Volatile var callAssistMode: Boolean = false
     private var assistInCall = false
-    private const val LISTEN_MS = 6000L
+    private const val LISTEN_MS = 7000L
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var number: String? = null
     private var ringing = false
@@ -189,7 +189,16 @@ object TonyCall {
     private fun listen(c: Context) {
         if (!ringing || decided) return
         val end = System.currentTimeMillis() + LISTEN_MS
-        val er = Runnable { finish(c) }
+        val er = Runnable {
+            if (ringing && !decided) {
+                try { rec?.destroy() } catch (_: Exception) {}
+                rec = null
+                restore(c)
+                val nextAnnounce = Runnable { announce(c) }
+                announceRun = nextAnnounce
+                ui.postDelayed(nextAnnounce, RING_WAIT)
+            }
+        }
         endRun = er
         ui.postDelayed(er, LISTEN_MS)
         startRec(c, end)
