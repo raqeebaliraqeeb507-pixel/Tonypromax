@@ -400,6 +400,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         startFg()
         startNetMonitor()
         tts = TextToSpeech(this, this)
+        try { TonySimAutoAlert.start(this) { msg -> speakSimple(msg) } } catch (_: Exception) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
