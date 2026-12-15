@@ -253,7 +253,6 @@ object TonyCall {
     private fun startRec(c: Context, end: Long) {
         if (!ringing || decided || System.currentTimeMillis() >= end) return
         try {
-            try { TonyService.instance?.let { val m = it.javaClass.getDeclaredMethod("stopRecognizer"); m.isAccessible = true; m.invoke(it) } } catch (_: Exception) {}
             try { rec?.destroy() } catch (e: Exception) { }
             val r = SpeechRecognizer.createSpeechRecognizer(c)
             rec = r
