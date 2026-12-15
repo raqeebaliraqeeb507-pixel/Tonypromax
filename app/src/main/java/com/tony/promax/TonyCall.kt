@@ -32,7 +32,7 @@ object TonyCall {
     private const val RING_WAIT = 7000L
     @Volatile var callAssistMode: Boolean = false
     private var assistInCall = false
-    private const val LISTEN_MS = 7000L
+    private const val LISTEN_MS = 9000L
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var number: String? = null
     private var ringing = false
@@ -156,7 +156,7 @@ object TonyCall {
         if (t == null || !ttsReady) { restore(c); return }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) { }
-            override fun onDone(id: String?) { ui.postDelayed({ listen(c) }, 350) }
+            override fun onDone(id: String?) { ui.post { listen(c) } }
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) { ui.post { listen(c) } }
         })
@@ -253,6 +253,7 @@ object TonyCall {
     private fun startRec(c: Context, end: Long) {
         if (!ringing || decided || System.currentTimeMillis() >= end) return
         try {
+            try { TonyService.instance?.let { val m = it.javaClass.getDeclaredMethod("stopRecognizer"); m.isAccessible = true; m.invoke(it) } } catch (_: Exception) {}
             try { rec?.destroy() } catch (e: Exception) { }
             val r = SpeechRecognizer.createSpeechRecognizer(c)
             rec = r
@@ -270,8 +271,7 @@ object TonyCall {
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
-            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             r.startListening(i)
         } catch (e: Exception) { }
@@ -291,12 +291,36 @@ object TonyCall {
     private fun act(c: Context, accept: Boolean) {
         try { rec?.destroy() } catch (e: Exception) { }
         rec = null
+        var done = false
         try {
             val tm = c.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-            if (!has(c, Manifest.permission.ANSWER_PHONE_CALLS)) throw SecurityException("no ANSWER_PHONE_CALLS")
-            if (accept) tm.acceptRingingCall()
-            else if (Build.VERSION.SDK_INT >= 28) tm.endCall()
-        } catch (e: Exception) { }
+            if (has(c, Manifest.permission.ANSWER_PHONE_CALLS)) {
+                if (accept) { tm.acceptRingingCall(); done = true }
+                else if (Build.VERSION.SDK_INT >= 28) { tm.endCall(); done = true }
+            }
+        } catch (_: Exception) {}
+        if (accept && !done) {
+            try {
+                val a = am(c)
+                a.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
+                a.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
+            } catch (_: Exception) {}
+        }
+        try {
+            val acc = TonyAccessService.instance
+            val root = acc?.rootInActiveWindow
+            if (root != null) {
+                val targets = if (accept) listOf("Answer", "Accept", "اٹھائیں", "جواب دیں") else listOf("Decline", "Reject", "End", "مسترد", "کاٹیں")
+                for (lbl in targets) {
+                    val b = root.findAccessibilityNodeInfosByText(lbl)?.firstOrNull { it.isClickable || it.parent?.isClickable == true }
+                    if (b != null) {
+                        if (b.isClickable) b.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        else b.parent?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        break
+                    }
+                }
+            }
+        } catch (_: Exception) {}
         restore(c)
     }
 
