@@ -320,6 +320,66 @@ object TonyHome {
             p.shader = vig
             c.drawRect(0f, 0f, w, h, p)
             p.shader = null
+
+            // Background large white side-profile AI robot typing at laptop & occasionally looking at user
+            val rx = w * 0.42f
+            val ry = h * 0.62f
+            val sc = (minOf(w, h) / 360f).coerceIn(0.8f, 1.5f)
+            val tap1 = sin(t * 9f).toFloat() * 5f * sc
+            val tap2 = -sin(t * 9f).toFloat() * 5f * sc
+            val lookCycle = (t % 7f)
+            val lookingAtUser = lookCycle > 4.6f
+            val headShiftX = if (lookingAtUser) -4f * sc else 5f * sc
+
+            // Soft desk & laptop (angled side profile facing right)
+            p.color = Color.argb(65, 148, 163, 184)
+            c.drawRoundRect(rx - 95f * sc, ry + 68f * sc, rx + 135f * sc, ry + 78f * sc, 6f * sc, 6f * sc, p)
+            // Laptop base & angled screen on the right side
+            p.color = Color.argb(120, 226, 232, 240)
+            c.drawRoundRect(rx + 28f * sc, ry + 58f * sc, rx + 98f * sc, ry + 68f * sc, 4f * sc, 4f * sc, p)
+            val scrPath = android.graphics.Path().apply {
+                moveTo(rx + 92f * sc, ry + 60f * sc)
+                lineTo(rx + 114f * sc, ry + 6f * sc)
+                lineTo(rx + 122f * sc, ry + 8f * sc)
+                lineTo(rx + 98f * sc, ry + 62f * sc)
+                close()
+            }
+            p.color = Color.argb(135, 56, 189, 248)
+            c.drawPath(scrPath, p)
+
+            // White Robot Torso (side-angled sitting posture)
+            p.color = Color.argb(115, 255, 255, 255)
+            c.drawRoundRect(rx - 34f * sc, ry - 8f * sc, rx + 26f * sc, ry + 66f * sc, 22f * sc, 22f * sc, p)
+            p.color = Color.argb(150, 34, 211, 238)
+            c.drawCircle(rx + 8f * sc, ry + 24f * sc, 7f * sc, p)
+
+            // White Robot Head (turns smoothly toward user every few seconds)
+            p.color = Color.argb(130, 255, 255, 255)
+            c.drawRoundRect(rx - 30f * sc, ry - 72f * sc, rx + 30f * sc, ry - 14f * sc, 22f * sc, 22f * sc, p)
+            // Dark visor & glowing cyan eyes
+            p.color = Color.argb(155, 15, 23, 42)
+            if (lookingAtUser) {
+                c.drawRoundRect(rx - 22f * sc, ry - 56f * sc, rx + 22f * sc, ry - 30f * sc, 11f * sc, 11f * sc, p)
+                p.color = Color.argb(210, 34, 211, 238)
+                c.drawCircle(rx - 9f * sc, ry - 43f * sc, 4.5f * sc, p)
+                c.drawCircle(rx + 9f * sc, ry - 43f * sc, 4.5f * sc, p)
+            } else {
+                c.drawRoundRect(rx - 4f * sc + headShiftX, ry - 56f * sc, rx + 26f * sc + headShiftX, ry - 30f * sc, 11f * sc, 11f * sc, p)
+                p.color = Color.argb(210, 34, 211, 238)
+                c.drawCircle(rx + 14f * sc + headShiftX, ry - 43f * sc, 4.5f * sc, p)
+            }
+
+            // White Robot Arms reaching forward to type on laptop keyboard
+            p.style = Paint.Style.STROKE
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeWidth = 10f * sc
+            p.color = Color.argb(120, 255, 255, 255)
+            c.drawLine(rx + 4f * sc, ry + 10f * sc, rx + 46f * sc, ry + 54f * sc + tap1, p)
+            c.drawLine(rx - 8f * sc, ry + 14f * sc, rx + 58f * sc, ry + 54f * sc + tap2, p)
+            p.style = Paint.Style.FILL
+            p.color = Color.argb(185, 56, 189, 248)
+            c.drawCircle(rx + 48f * sc, ry + 55f * sc + tap1, 5.5f * sc, p)
+            c.drawCircle(rx + 60f * sc, ry + 55f * sc + tap2, 5.5f * sc, p)
             if (vis) postInvalidateDelayed(40)
         }
     }
@@ -485,35 +545,7 @@ object TonyHome {
                 Color.argb((230 * dim).toInt(), 160, 240, 255)
             )
 
-            // 3. کیوبک باکس کے بالکل نیچے کمپیوٹر پر ٹائپنگ کرتا ہوا چھوٹا AI روبوٹ
-            val ry = cy + R * 0.64f
-            val tapL = sin(orbitPhase * 8f) * 2.6f * d
-            val tapR = -sin(orbitPhase * 8f) * 2.6f * d
-            val bob = sin(orbitPhase * 2.5f) * 1.1f * d
-            // ڈیسک
-            fillPaint.color = Color.argb((180 * dim).toInt(), 30, 41, 59)
-            cv.drawRoundRect(cx - 34f * d, ry + 16f * d, cx + 34f * d, ry + 20f * d, 3f * d, 3f * d, fillPaint)
-            // روبوٹ جسم اور سر
-            fillPaint.color = Color.argb((220 * dim).toInt(), 51, 65, 85)
-            cv.drawRoundRect(cx - 11f * d, ry - 4f * d + bob, cx + 11f * d, ry + 15f * d, 5f * d, 5f * d, fillPaint)
-            cv.drawRoundRect(cx - 10f * d, ry - 21f * d + bob, cx + 10f * d, ry - 6f * d + bob, 6f * d, 6f * d, fillPaint)
-            // چمکتی نیلی آنکھیں
-            fillPaint.color = accent
-            cv.drawCircle(cx - 4f * d, ry - 14f * d + bob, 1.8f * d, fillPaint)
-            cv.drawCircle(cx + 4f * d, ry - 14f * d + bob, 1.8f * d, fillPaint)
-            // لیپ ٹاپ اسکرین
-            fillPaint.color = Color.argb((235 * dim).toInt(), 14, 165, 233)
-            cv.drawRoundRect(cx - 15f * d, ry + 1f * d, cx + 15f * d, ry + 15f * d, 3f * d, 3f * d, fillPaint)
-            fillPaint.color = Color.WHITE
-            cv.drawCircle(cx, ry + 8f * d, 1.8f * d, fillPaint)
-            // ٹائپنگ کرتے ہوئے بازو اور ہاتھ
-            strokePaint.color = Color.argb((230 * dim).toInt(), 148, 163, 184)
-            strokePaint.strokeWidth = 2.6f * d
-            cv.drawLine(cx - 10f * d, ry + 1f * d + bob, cx - 9f * d, ry + 12f * d + tapL, strokePaint)
-            cv.drawLine(cx + 10f * d, ry + 1f * d + bob, cx + 9f * d, ry + 12f * d + tapR, strokePaint)
-            fillPaint.color = accent
-            cv.drawCircle(cx - 9f * d, ry + 13f * d + tapL, 2.1f * d, fillPaint)
-            cv.drawCircle(cx + 9f * d, ry + 13f * d + tapR, 2.1f * d, fillPaint)
+
 
             path.reset()
             val irx = sx * 0.52f; val iry = sy * 0.52f
