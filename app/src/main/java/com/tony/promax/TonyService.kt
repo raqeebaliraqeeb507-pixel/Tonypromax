@@ -321,6 +321,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     
+    private var manualMicMuted = false
     private var lastPowerToggleMs = 0L
     private var wakeSpeech: android.speech.SpeechRecognizer? = null
     private val powerReceiver = object : android.content.BroadcastReceiver() {
