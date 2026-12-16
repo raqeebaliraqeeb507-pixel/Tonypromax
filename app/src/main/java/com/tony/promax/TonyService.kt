@@ -322,82 +322,70 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     
     private var manualMicMuted = false
-    private var lastPowerToggleMs = 0L
-    private var wakeSpeech: android.speech.SpeechRecognizer? = null
-    private val powerReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
-            try {
-                val act = i.action ?: return
-                if (act == android.content.Intent.ACTION_SCREEN_OFF || act == android.content.Intent.ACTION_SCREEN_ON) {
-                    val now = System.currentTimeMillis()
-                    val diff = now - lastPowerToggleMs
-                    if (diff in 150L..1800L) {
-                        lastPowerToggleMs = 0L
-                        mainHandler.post { startWakeWordListener() }
-                    } else {
-                        lastPowerToggleMs = now
-                    }
-                }
-            } catch (_: Exception) {}
-        }
+    private var mediaSession: android.media.session.MediaSession? = null
+    private var mVolCnt = 0
+    private var mLastMs = 0L
+    private var mBaseV = -1
+    private val mVolRun = Runnable {
+        val c = mVolCnt; mVolCnt = 0
+        if (c == 2) {
+            try { val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager; if (mBaseV >= 0) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, mBaseV, 0) } catch (_: Exception) {}
+            mBaseV = -1; triggerMicWithBeepOnly()
+        } else { mBaseV = -1 }
     }
 
-    private fun startWakeWordListener() {
+    private fun initScreenOffVolumeSession() {
+        try {
+            if (Build.VERSION.SDK_INT >= 21 && mediaSession == null) {
+                val ms = android.media.session.MediaSession(this, "TonyVolSession")
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                val vp = object : android.media.VolumeProvider(VOLUME_CONTROL_RELATIVE, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)) {
+                    override fun onAdjustVolume(dir: Int) {
+                        try {
+                            if (dir == android.media.AudioManager.ADJUST_RAISE) {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - mLastMs > 650L) mVolCnt = 0
+                                if (mVolCnt == 0) mBaseV = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                                mVolCnt++; mLastMs = now; mainHandler.removeCallbacks(mVolRun)
+                                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)
+                                currentVolume = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                                if (mVolCnt >= 3) { mVolCnt = 0; mBaseV = -1 } else { mainHandler.postDelayed(mVolRun, 420L) }
+                            } else if (dir == android.media.AudioManager.ADJUST_LOWER) {
+                                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)
+                                currentVolume = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+                ms.setPlaybackToRemote(vp)
+                ms.setPlaybackState(android.media.session.PlaybackState.Builder().setState(android.media.session.PlaybackState.STATE_PLAYING, 0L, 1f).build())
+                ms.isActive = true; mediaSession = ms
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun triggerMicWithBeepOnly() {
         try {
             manualMicMuted = false
-            try {
-                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-                @Suppress("DEPRECATION")
-                val wl = pm?.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or android.os.PowerManager.ON_AFTER_RELEASE, "TonyProMax:PowerWake")
-                wl?.acquire(15000L)
-            } catch (_: Exception) {}
             try { stopRecognizer() } catch (_: Exception) {}
             try {
-                val vib = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                if (android.os.Build.VERSION.SDK_INT >= 26) vib?.vibrate(android.os.VibrationEffect.createOneShot(150L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-                else @Suppress("DEPRECATION") vib?.vibrate(150L)
+                val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 95)
+                tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 260)
+                mainHandler.postDelayed({ try { tg.release() } catch (_: Exception) {} }, 400L)
             } catch (_: Exception) {}
-            wakeSpeech?.destroy()
-            val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-            wakeSpeech = sr
-            val customWake = getSharedPreferences("TonyPrefs", MODE_PRIVATE).getString("wake_name", "")?.trim()?.lowercase() ?: ""
-            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
-                putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            }
-            sr.setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onReadyForSpeech(b: android.os.Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(e: Int) { try { sr.destroy() } catch (_: Exception) {}; wakeSpeech = null; try { restartListening(200) } catch (_: Exception) {}; if (e == 5 || e == 8 || e == 9) { try { startLive("") } catch (_: Exception) {} } }
-                override fun onEvent(t: Int, b: android.os.Bundle?) {}
-                private fun checkWake(b: android.os.Bundle?) {
-                    try {
-                        val list = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION) ?: return
-                        val hit = list.any {
-                            val t = it.lowercase()
-                            (customWake.length >= 2 && t.contains(customWake)) || t.contains("tony") || t.contains("ٹونی") || t.contains("tiger") || t.contains("ٹائیگر")
-                        }
-                        if (hit) {
-                            try { sr.destroy() } catch (_: Exception) {}
-                            wakeSpeech = null
-                            try { startLive("") } catch (_: Exception) {}
-                        }
-                    } catch (_: Exception) {}
-                }
-                override fun onPartialResults(b: android.os.Bundle?) { checkWake(b) }
-                override fun onResults(b: android.os.Bundle?) { checkWake(b); try { sr.destroy() } catch (_: Exception) {}; wakeSpeech = null }
-            })
-            sr.startListening(intent)
-            mainHandler.postDelayed({ try { wakeSpeech?.destroy() } catch (_: Exception) {}; wakeSpeech = null }, 15000L)
+            try {
+                val vib = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                if (Build.VERSION.SDK_INT >= 26) vib?.vibrate(android.os.VibrationEffect.createOneShot(140L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                else @Suppress("DEPRECATION") vib?.vibrate(140L)
+            } catch (_: Exception) {}
+            mainHandler.postDelayed({
+                try { if (canLive()) startLive("") else { isAwake = true; armSleepTimer(); restartListening(0) } } catch (_: Exception) {}
+            }, 300L)
         } catch (_: Exception) {}
     }
 
     override fun onCreate() {
-        try { val f = android.content.IntentFilter().apply { addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON) }; registerReceiver(powerReceiver, f) } catch (_: Exception) {}
+        initScreenOffVolumeSession()
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL_ID, "Tony", NotificationManager.IMPORTANCE_LOW)
@@ -412,6 +400,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!TonyShieldDefense.verifyAndGuard(this)) { stopSelf(); return START_NOT_STICKY }
         TonyShieldDefense.startWatchdog(this) { stopLive(); stopSelf() }
+        if (intent?.action == "com.tony.promax.VOL_DOUBLE_WAKE") { triggerMicWithBeepOnly() }
         if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
         TonyVoiceStyle.init(this); TonySweet.init(this); TonyMayra.init(this)
