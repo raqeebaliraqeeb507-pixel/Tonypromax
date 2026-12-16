@@ -127,7 +127,7 @@ object TonyOffline {
     private fun tick() {
         if (disabled) return
         if (probe()) { good++; bad = 0 } else { bad++; good = 0 }
-        if (!offline && bad >= 2) goOffline()
+        if (!offline && bad >= 4) goOffline()
         else if (offline && good >= 2) goOnline()
         else if (!offline && good >= 1) ensureModel()
     }

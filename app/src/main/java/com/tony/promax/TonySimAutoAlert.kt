@@ -65,6 +65,25 @@ object TonySimAutoAlert {
         } catch (_: Exception) { null }
     }
 
+    private var directTts: android.speech.tts.TextToSpeech? = null
+    private fun speakLoudDirect(app: Context, text: String, fallback: (String) -> Unit) {
+        maxMedia(app)
+        try { fallback(text) } catch (_: Exception) {}
+        try {
+            directTts?.shutdown()
+            directTts = android.speech.tts.TextToSpeech(app) { st ->
+                if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                    try {
+                        directTts?.language = java.util.Locale("ur", "PK")
+                        directTts?.setSpeechRate(0.95f)
+                        val b = android.os.Bundle().apply { putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC) }
+                        directTts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, b, "sms_alert")
+                    } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun maxMedia(app: Context) {
         try {
             val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -125,7 +144,7 @@ object TonySimAutoAlert {
                 if (isPkMobile) {
                     val who = findContactName(app, sender) ?: formatPkNumber(sender)
                     maxMedia(app)
-                    onLoudSpeak("سر، $who کا میسج آیا ہے، پیغام یہ ہے: ${body.take(220)}")
+                    speakLoudDirect(app, "سر، $who کا میسج آیا ہے، پیغام یہ ہے: ${body.take(220)}", onLoudSpeak)
                 }
             }
         }

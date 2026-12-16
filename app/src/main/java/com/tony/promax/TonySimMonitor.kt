@@ -59,7 +59,8 @@ object TonySimMonitor {
     fun parse(sender: String, body: String): Pkg? {
         if (PERSONAL.matches(sender.trim())) return null
         val t = norm(body)
-        if (!ACT.containsMatchIn(t) || NEG.containsMatchIn(t)) return null
+        val isStatusSms = Regex("(remaining|rem|left|baqi|baki|status|balance|باقی|بقایا)").containsMatchIn(t)
+        if ((!ACT.containsMatchIn(t) && !isStatusSms) || NEG.containsMatchIn(t)) return null
         var best = 0.0
         for (m in AMT.findAll(t)) {
             val v = m.groupValues[1].toDoubleOrNull() ?: continue
@@ -226,7 +227,6 @@ object TonySimMonitor {
         try {
             if (ContextCompat.checkSelfPermission(c, android.Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return
             val sp = p(c)
-            if (sp.getLong("total", 0L) > 0L) return
             val cur = c.contentResolver.query(
                 android.net.Uri.parse("content://sms/inbox"),
                 arrayOf("address", "body", "date"),
