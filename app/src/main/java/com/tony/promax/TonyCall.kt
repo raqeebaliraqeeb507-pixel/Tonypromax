@@ -329,9 +329,19 @@ object TonyCall {
             val acc = TonyAccessService.instance
             val root = acc?.rootInActiveWindow
             if (root != null) {
-                val targets = if (accept) listOf("Answer", "Accept", "اٹھائیں", "جواب دیں") else listOf("Decline", "Reject", "End", "مسترد", "کاٹیں")
+                val targets = if (accept) listOf("Answer", "Accept", "Pick up", "اٹھائیں", "جواب دیں") else listOf("Decline", "Reject", "End", "Hang up", "مسترد", "کاٹیں")
                 for (lbl in targets) {
-                    val b = root.findAccessibilityNodeInfosByText(lbl)?.firstOrNull { it.isClickable || it.parent?.isClickable == true }
+                    var b = root.findAccessibilityNodeInfosByText(lbl)?.firstOrNull { it.isClickable || it.parent?.isClickable == true }
+                    if (b == null) {
+                        val q = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                        q.add(root)
+                        while (q.isNotEmpty()) {
+                            val n = q.removeFirst()
+                            val cd = n.contentDescription?.toString()?.lowercase() ?: ""
+                            if (cd.contains(lbl.lowercase()) && (n.isClickable || n.parent?.isClickable == true)) { b = n; break }
+                            for (idx in 0 until n.childCount) n.getChild(idx)?.let { q.add(it) }
+                        }
+                    }
                     if (b != null) {
                         if (b.isClickable) b.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
                         else b.parent?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)

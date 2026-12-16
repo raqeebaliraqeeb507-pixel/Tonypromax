@@ -245,7 +245,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         try { if (liveActive) stopLive() } catch (e: Exception) { }
         try { TonyEleven.stopAll(tts) } catch (e: Exception) { }
         setStatus("آپ کی کال آ رہی ہے")
-        TonyCall.onRinging(this)
+        try { stopRecognizer() } catch (_: Exception) {}; TonyCall.onRinging(this)
     }
 
     private fun onCallRingingLegacy() {
