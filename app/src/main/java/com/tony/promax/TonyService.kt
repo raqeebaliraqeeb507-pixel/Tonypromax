@@ -2198,6 +2198,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (number.isNullOrEmpty()) return "یہ نام رابطوں میں نہیں ملا"
         val canCall = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val act = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                try { TonyCall.enableLoudSpeaker(this) } catch (_: Exception) {}
         return launch(Intent(act, Uri.parse("tel:" + Uri.encode(number))), "کال نہیں ہو سکی")
     }
 }

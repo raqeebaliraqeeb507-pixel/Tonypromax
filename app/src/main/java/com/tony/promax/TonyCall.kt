@@ -136,6 +136,26 @@ object TonyCall {
         }
     }
 
+    fun enableLoudSpeaker(c: Context) {
+        val ctx = c.applicationContext
+        val delays = longArrayOf(600L, 1600L, 3000L)
+        for (d in delays) {
+            ui.postDelayed({
+                try {
+                    val a = am(ctx)
+                    a.mode = AudioManager.MODE_IN_CALL
+                    @Suppress("DEPRECATION")
+                    a.isSpeakerphoneOn = true
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        val spk = a.availableCommunicationDevices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        if (spk != null) a.setCommunicationDevice(spk)
+                    }
+                    a.setStreamVolume(AudioManager.STREAM_VOICE_CALL, a.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0)
+                } catch (_: Exception) {}
+            }, d)
+        }
+    }
+
     private fun am(c: Context) = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private fun announce(c: Context) {
@@ -321,6 +341,7 @@ object TonyCall {
             }
         } catch (_: Exception) {}
         restore(c)
+        if (accept) enableLoudSpeaker(c)
     }
 
     private fun finish(c: Context) {
