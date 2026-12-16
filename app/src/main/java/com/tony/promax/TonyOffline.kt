@@ -84,8 +84,9 @@ object TonyOffline {
     fun setManualOffline(on: Boolean) {
         if (!started) return
         if (on) {
-            blockGoogle = true
+            blockGoogle = modelDir().exists()
             if (!offline) goOffline()
+            if (!blockGoogle) ui.post { try { resumeGoogle() } catch (_: Exception) {} }
         } else {
             blockGoogle = false
             if (offline) goOnline()
@@ -138,6 +139,10 @@ object TonyOffline {
 
     private fun goOffline() {
         offline = true
+        if (!modelDir().exists()) {
+            blockGoogle = false
+            ui.post { try { resumeGoogle() } catch (_: Exception) {} }
+        }
         ui.post { try { onState(true) } catch (e: Exception) { } }
         speak(OFFLINE_MSG)
         startVosk()

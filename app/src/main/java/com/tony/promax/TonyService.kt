@@ -345,6 +345,12 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     private fun startWakeWordListener() {
         try {
             manualMicMuted = false
+            try {
+                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                @Suppress("DEPRECATION")
+                val wl = pm?.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or android.os.PowerManager.ON_AFTER_RELEASE, "TonyProMax:PowerWake")
+                wl?.acquire(15000L)
+            } catch (_: Exception) {}
             try { stopRecognizer() } catch (_: Exception) {}
             try {
                 val vib = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
@@ -366,7 +372,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 override fun onRmsChanged(v: Float) {}
                 override fun onBufferReceived(b: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onError(e: Int) { try { sr.destroy() } catch (_: Exception) {}; wakeSpeech = null }
+                override fun onError(e: Int) { try { sr.destroy() } catch (_: Exception) {}; wakeSpeech = null; try { restartListening(200) } catch (_: Exception) {}; if (e == 5 || e == 8 || e == 9) { try { startLive("") } catch (_: Exception) {} } }
                 override fun onEvent(t: Int, b: android.os.Bundle?) {}
                 private fun checkWake(b: android.os.Bundle?) {
                     try {
