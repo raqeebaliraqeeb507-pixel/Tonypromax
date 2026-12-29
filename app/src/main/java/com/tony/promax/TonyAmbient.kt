@@ -1,6 +1,20 @@
 package com.tony.promax
 
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -107,7 +121,7 @@ object TonyAmbient {
                     val txt = j.optString("remind_text").trim()
                     val min = j.optInt("remind_in_minutes", 0).coerceIn(1, 60 * 24 * 7)
                     if (txt.isNotEmpty() && j.optInt("remind_in_minutes", 0) > 0) {
-                        addReminder(ctx, System.currentTimeMillis() + min * 60000L, txt)
+                        TonyReminder.set(ctx, txt, min.toDouble())
                         clear()
                         say?.invoke("ٹھیک ہے، میں نے یاد رکھ لیا ہے: $txt")
                     }
@@ -149,10 +163,8 @@ object TonyAmbient {
         p(ctx).edit().putString("reminders", old + at + "|" + text.replace("\n", " ") + "\n").apply()
     }
 
-    /** removes and returns the first due reminder (not between 23:00 and 07:00) */
+    /** removes and returns the first due old-style reminder */
     @Synchronized fun popDue(ctx: Context): String? {
-        val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        if (hr >= 23 || hr < 7) return null
         val lines = (p(ctx).getString("reminders", "") ?: "").split("\n").filter { it.contains("|") }
         val now = System.currentTimeMillis()
         val i = lines.indexOfFirst { (it.substringBefore("|").toLongOrNull() ?: 0L) <= now }
@@ -160,5 +172,92 @@ object TonyAmbient {
         val out = lines[i].substringAfter("|")
         p(ctx).edit().putString("reminders", lines.filterIndexed { k, _ -> k != i }.joinToString("") { it + "\n" }).apply()
         return out
+    }
+}
+
+/** exact alarms for user reminders; works with screen off, any hour, after reboot */
+object TonyReminder {
+    /** set by TonyService: returns true when Tony Live will say it */
+    @Volatile var onFire: ((String) -> Boolean)? = null
+    private val ui = Handler(Looper.getMainLooper())
+    private val PHONE = Regex("کال|فون|میسج|پیغام|ایس ایم ایس|واٹس|کھول|ٹارچ|وائی فائی|بلوٹوتھ|لاک|कॉल|फोन|मैसेज|खोल|टॉर्च|लॉक|call|sms|message|whatsapp|open|lock", RegexOption.IGNORE_CASE)
+    fun isPhoneTask(t: String) = PHONE.containsMatchIn(t)
+
+    private fun p(c: Context) = c.applicationContext.getSharedPreferences("TonyReminders", Context.MODE_PRIVATE)
+
+    fun set(c: Context, task: String, minutes: Double): String {
+        val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+        val at = System.currentTimeMillis() + (minutes * 60000).toLong()
+        val text = task.trim().ifEmpty { "اپنا کام" }.replace("\n", " ")
+        p(c).edit().putString(id.toString(), "$at|$text").apply()
+        schedule(c, id, at)
+        return "جی سر، میں آپ کو بتا دوں گا۔"
+    }
+
+    fun rearm(c: Context) {
+        for ((k, v) in p(c).all) {
+            val at = (v as? String)?.substringBefore("|")?.toLongOrNull() ?: continue
+            schedule(c, k.toIntOrNull() ?: continue, maxOf(at, System.currentTimeMillis() + 3000))
+        }
+    }
+
+    private fun schedule(c: Context, id: Int, at: Long) {
+        try {
+            val app = c.applicationContext
+            val am = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = PendingIntent.getBroadcast(app, id, Intent(app, TonyReminderReceiver::class.java).setAction("com.tony.promax.REMIND").putExtra("id", id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (e: Exception) { }
+    }
+
+    fun fire(c: Context, id: Int, done: () -> Unit) {
+        val task = p(c).getString(id.toString(), null)?.substringAfter("|") ?: return done()
+        if ((c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode != AudioManager.MODE_NORMAL) {
+            schedule(c, id, System.currentTimeMillis() + 120000); return done()   // busy in a call: retry
+        }
+        p(c).edit().remove(id.toString()).apply()
+        try {
+            (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tony:remind").acquire(30000)
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel("tony_reminder", "Tony Reminders", NotificationManager.IMPORTANCE_HIGH))
+            nm.notify(id, android.app.Notification.Builder(c, "tony_reminder").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("یاد دہانی").setContentText(task).setAutoCancel(true).build())
+        } catch (e: Exception) { }
+        if (try { onFire?.invoke(task) == true } catch (e: Exception) { false }) done() else speak(c, task, done)
+    }
+
+    /** offline device voice */
+    fun speak(c: Context, task: String, done: () -> Unit) {
+        val hindi = task.any { it in '\u0900'..'\u097F' }
+        val msg = if (hindi) "सर, आपने $task करना था, अभी कर लें।" else "سر، آپ نے $task کرنا تھا، ابھی کر لیں۔"
+        var t: TextToSpeech? = null
+        var ended = false
+        val end = { if (!ended) { ended = true; try { t?.shutdown() } catch (e: Exception) { }; done() } }
+        t = TextToSpeech(c.applicationContext) { st ->
+            val e = t
+            if (st != TextToSpeech.SUCCESS || e == null) end() else {
+                val r = e.setLanguage(if (hindi) Locale("hi", "IN") else Locale("ur", "PK"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale("hi", "IN"))
+                e.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) { }
+                    override fun onDone(id: String?) { ui.post { end() } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { ui.post { end() } }
+                })
+                e.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "remind")
+            }
+        }
+        ui.postDelayed({ end() }, 9000)
+    }
+}
+
+class TonyReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action != "com.tony.promax.REMIND") { TonyReminder.rearm(c); return }
+        val pr = goAsync()
+        TonyReminder.fire(c.applicationContext, i.getIntExtra("id", 0)) { pr.finish() }
     }
 }

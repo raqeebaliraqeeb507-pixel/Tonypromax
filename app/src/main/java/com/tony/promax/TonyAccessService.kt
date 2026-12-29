@@ -36,6 +36,7 @@ class TonyAccessService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         try { if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) AppLockTool.onForeground(this, event?.packageName?.toString()) } catch (e: Exception) { }
+        try { event?.let { SettingsMap.onEvent(this, it) } } catch (e: Exception) { }
     }
     override fun onInterrupt() { }
 

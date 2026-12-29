@@ -58,6 +58,110 @@ object TonyMasterUnlock {
             }.setNegativeButton("منسوخ", null).show()
     }
 
+    // ---------------- voice smart lock ----------------
+    private val SETUP = Regex("(سمارٹ|اسمارٹ|स्मार्ट|smart|خودکار|خود کار|ऑटो|auto).{0,12}(لاک|लॉक|लाक|lock).{0,12}(آن|ऑन|चालू|چالو|on)")
+    private val UNLOCK = Regex("ان ?لاک|अन ?(लॉक|लाक)|unlock|(لاک|लॉक|लाक|lock) ?(کو |को |ko )?(کھول|खोल|khol|open|ओपन)")
+    private val CANCEL = Regex("منسوخ|رہنے دو|कैंसिल|रहने दो|cancel")
+    private const val ASK_NEW = "سر، اپنی ایک مخصوص چھوٹی سی لائن بتائیں جو میں محفوظ کر لوں۔"
+    private const val ASK_CODE = "سر، اپنا محفوظ کوڈ بتائیں۔"
+    private var step = 0   // 0 idle, 1 first line, 2 repeat, 3 verify
+    private var first = ""
+    private var until = 0L
+
+    fun isTrigger(t: String) = t.lowercase().let { SETUP.containsMatchIn(it) || UNLOCK.containsMatchIn(it) }
+    fun busy() = step != 0 && System.currentTimeMillis() < until
+
+    fun norm(s: String): String = s.lowercase()
+        .replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('ه', 'ہ').replace('ۃ', 'ہ').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+        .replace('ँ', 'ं')
+        .replace(Regex("[\\p{P}\\u064B-\\u065F\\u0670\\u093C\\u200C\\u200D]"), "")
+        .replace(Regex("\\s+"), " ").trim()
+
+    /** consonants only, so a line saved in Urdu script also matches Hindi (Vosk) script */
+    private val SOUND: Map<Char, Char> by lazy {
+        val m = HashMap<Char, Char>()
+        listOf("k" to "کقخकख", "g" to "گغगघ", "c" to "چचछ", "j" to "جزذضظژजझ", "t" to "تطٹतथटठ", "d" to "دڈदधडढ",
+            "n" to "نनण", "p" to "پप", "f" to "فफ", "b" to "بबभ", "m" to "مम", "r" to "رڑर", "l" to "لल",
+            "s" to "سصثस", "x" to "شशष", "h" to "ہحह").forEach { (k, v) -> v.forEach { m[it] = k[0] } }
+        m
+    }
+
+    private fun skeleton(s: String) = s.split(" ").joinToString("") { w -> w.removeSuffix("ہ").mapNotNull { SOUND[it] }.joinToString("") }
+
+    private fun similar(a: String, b: String): Double {
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            prev = cur
+        }
+        return 1.0 - prev[b.length].toDouble() / maxOf(1, a.length, b.length)
+    }
+
+    fun matches(said: String, saved: String): Boolean {
+        val a = norm(said)
+        val b = norm(saved)
+        if (b.length < 6) return false
+        fun hindi(s: String) = s.any { it in '\u0900'..'\u097F' }
+        if (hindi(a) == hindi(b)) {
+            val x = a.replace(" ", "")
+            val y = b.replace(" ", "")
+            return x.contains(y) || similar(x, y) >= 0.8
+        }
+        val k = skeleton(b)
+        return k.length >= 4 && similar(skeleton(a), k) >= 0.8
+    }
+
+    private fun next(s: Int, reply: String): String { step = s; until = System.currentTimeMillis() + 30000; return reply }
+
+    private fun enroll(c: Context): String {
+        // otherwise anyone holding the locked phone could set a new line and open it
+        val km = c.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        if (km.isKeyguardLocked) { step = 0; return "سر، حفاظت کے لیے پہلے فون خود کھولیں، پھر خفیہ جملہ محفوظ کریں۔" }
+        return next(1, ASK_NEW)
+    }
+
+    /** reply to speak, or null when this speech has nothing to do with the smart lock */
+    @Synchronized fun handle(c: Context, texts: List<String>): String? {
+        val t = texts.firstOrNull()?.lowercase() ?: return null
+        val sp = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = sp.getString("phrase", "").orEmpty()
+        if (!busy()) {
+            step = 0
+            if (texts.any { SETUP.containsMatchIn(it.lowercase()) }) return enroll(c)
+            if (texts.none { UNLOCK.containsMatchIn(it.lowercase()) }) return null
+            if (saved.isEmpty()) return enroll(c)
+            if (System.currentTimeMillis() < sp.getLong("blocked", 0L)) return "بہت سی غلط کوششیں ہوئیں، پانچ منٹ بعد کوشش کریں۔"
+            return next(3, ASK_CODE)
+        }
+        if (CANCEL.containsMatchIn(t)) { step = 0; return "ٹھیک ہے، منسوخ کر دیا۔" }
+        if (texts.any { isTrigger(it) }) return if (step == 3) ASK_CODE else if (step == 2) "ایک بار دوبارہ دہرائیں۔" else ASK_NEW
+        when (step) {
+            1 -> {
+                if (norm(t).length < 6) return next(1, "تھوڑی لمبی لائن بتائیں۔")
+                first = norm(t)
+                return next(2, "ایک بار دوبارہ دہرائیں۔")
+            }
+            2 -> {
+                if (texts.none { matches(it, first) }) return next(1, "دونوں بار جملہ الگ تھا، دوبارہ بتائیں۔")
+                sp.edit().putString("phrase", first).apply()
+                step = 0
+                return "سر، آپ کا لاک محفوظ ہو گیا ہے۔" + if (sp.getString("pin", "").isNullOrEmpty()) " تالا کھولنے کے لیے مینو میں پن بھی محفوظ کریں۔" else ""
+            }
+            else -> {
+                step = 0
+                if (texts.any { matches(it, saved) }) {
+                    sp.edit().remove("fails").apply()
+                    return verifyAndUnlock(c, saved)
+                }
+                val fails = sp.getInt("fails", 0) + 1
+                sp.edit().putInt("fails", fails % 3).putLong("blocked", if (fails >= 3) System.currentTimeMillis() + 300000 else 0L).apply()
+                return "معذرت سر، کوڈ درست نہیں ہے، فون انلاک نہیں کیا گیا۔"
+            }
+        }
+    }
+
     fun verifyAndUnlock(c: Context, spokenPhrase: String): String {
         val sp = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val saved = sp.getString("phrase", "") ?: ""

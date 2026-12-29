@@ -403,6 +403,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (intent?.action == "com.tony.promax.VOL_DOUBLE_WAKE") { triggerMicWithBeepOnly() }
         if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
+        TonyReminder.onFire = { remindLive(it) }; TonyReminder.rearm(this)
         TonyVoiceStyle.init(this); TonySweet.init(this); TonyMayra.init(this)
         TonyBubble.sync(this)
         TonyPower.setOn(this, true); TonyCall.start(this)
@@ -422,6 +423,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        TonyReminder.onFire = null
         try { TonyCall.stop(this) } catch (e: Exception) { }
         destroyed = true
         stopMonitors()
@@ -753,6 +755,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (lockCmd(texts)) return
         if (simCmd(texts)) return
         if (accCmd(texts)) return
         if (salamCmd(texts)) return
@@ -1329,11 +1332,22 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         try { c?.stop() } catch (e: Exception) { }
     }
 
+    private fun localLock(said: String) {
+        val r = TonyMasterUnlock.handle(this, listOf(said)) ?: return
+        mainHandler.post { stopLive(); isAwake = true; speakSimple(r) }
+    }
+
     private fun runTool(name: String, a: JSONObject): String {
+        // never unlock straight from the model: always ask for the saved code first
+        if (name == "verify_and_unlock") { if (!TonyMasterUnlock.busy()) localLock("unlock"); return "OK. Say nothing; the phone asks for the code itself." }
         AppLockTool.handle(this, name, a)?.let { return it }
         TonyAuto.beforeTool(this, name)
         val r: String? = when (name) {
             "start_screen_vision" -> { try { TonyAccessCtl.set(this, true) } catch (e: Exception) { TonyDiagnostics.logIssue(this, "Screen Control", e.message ?: "Error") }; visionStart() }
+            "set_reminder" -> {
+                val min = a.optDouble("minutes", 60.0)
+                "OK. Reply exactly: " + TonyReminder.set(this, a.optString("text"), if (min > 0) min else 60.0)
+            }
             "send_sms" -> TonyMessaging.sendSms(this, a.optString("to"), a.optString("message"))
             "message_status" -> TonyMessaging.status()
             "system_setting", "get_setting", "system_check", "device_health" -> systemTool(name, a)
@@ -1429,6 +1443,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
+            if (!TonyMasterUnlock.busy() && TonyMasterUnlock.isTrigger(liveUser.toString())) {
+                localLock(liveUser.toString()); return
+            }
             if (liveSimCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
             if (TonyPower.isShutdownCommand(this@TonyService, listOf(liveUser.toString()))) { mainHandler.post { shutdownNow() }; return }
@@ -1445,6 +1462,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             if (c.isNotEmpty()) setStatus("ٹونی: $c")
         }
         override fun onSpeaking(s: Boolean) {
+                if (s) dueReminder = null
             if (!liveActive) return
             liveSpeaking = s
             mainHandler.removeCallbacks(liveSleep)
@@ -1612,6 +1630,15 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return true
     }
 
+    private fun lockCmd(texts: List<String>): Boolean {
+        val busy = TonyMasterUnlock.busy()
+        if (!busy && (texts.none { TonyMasterUnlock.isTrigger(it) } || (!isAwake && texts.none { findWake(it) != null }))) return false
+        val r = TonyMasterUnlock.handle(this, texts) ?: return busy
+        isAwake = true
+        speakSimple(r)
+        return true
+    }
+
     private fun simCmd(texts: List<String>): Boolean {
         if (!TonySimMonitor.detect(texts)) return false
         if (!isAwake && texts.none { findWake(it) != null }) return false
@@ -1691,7 +1718,19 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         }, 500)
     }
 
+    private var dueReminder: String? = null
+    private fun remindLive(task: String): Boolean {
+        if (!online || inCall || (!liveActive && !canLive())) return false
+        var p = "A reminder is due now. Say exactly these Urdu words first: سر، آپ نے $task کرنا تھا ابھی۔ (write the task in Urdu script)."
+        if (TonyReminder.isPhoneTask(task)) p += " Then ask: سر، میں خود کر دوں؟ Only if the user agrees (for example: جی ہاں تم خود کر دو), do this task with your tools: $task"
+        dueReminder = task
+        if (liveActive) live?.sendText(p) else startLive(p)
+        mainHandler.postDelayed({ dueReminder?.let { dueReminder = null; TonyReminder.speak(this, it) {} } }, 12000L)
+        return true
+    }
+
     private fun ask(q: String) {
+        TonyOffline.parseReminder(q)?.let { (task, min) -> speakSimple(TonyReminder.set(this, task, min)); return }
         if (TonyOffline.offline && TonyOffline.handleText(q, true)) return
         val turn = beginTurn()
         setStatus("ٹونی سوچ رہا ہے...")

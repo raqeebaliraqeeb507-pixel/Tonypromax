@@ -26,13 +26,17 @@ import java.util.Locale
 
 /**
  * Incoming call announcer: rings 7 s normally, then lowers the ringtone, maxes the media volume, says who is calling
- * and listens 6 s for pick up / decline. Everything is restored afterwards.
+ * and listens 10 s for pick up / decline. Everything is restored afterwards.
  */
 object TonyCall {
     private const val RING_WAIT = 7000L
     @Volatile var callAssistMode: Boolean = false
     private var assistInCall = false
-    private const val LISTEN_MS = 9000L
+    private const val LISTEN_MS = 10000L
+    private var vosk: org.vosk.android.SpeechService? = null
+    private var voskBusy = false
+    private var voskFailed = false
+    private val focus = AudioManager.OnAudioFocusChangeListener { }
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var number: String? = null
     private var ringing = false
@@ -176,14 +180,15 @@ object TonyCall {
         if (t == null || !ttsReady) { restore(c); return }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) { }
-            override fun onDone(id: String?) { ui.post { listen(c) } }
+            override fun onDone(id: String?) { ui.post { am(c).abandonAudioFocus(focus); listen(c) } }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { ui.post { listen(c) } }
+            override fun onError(id: String?) { ui.post { am(c).abandonAudioFocus(focus); listen(c) } }
         })
         val p = Bundle()
         p.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         try { t.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()) } catch (e: Exception) { }
+        a.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         t.speak(text, TextToSpeech.QUEUE_FLUSH, p, "tonycall")
     }
 
@@ -251,12 +256,14 @@ object TonyCall {
         } catch (e: Exception) { null }
     }
 
-    // ---------------- 6 s answer window ----------------
+    // ---------------- 10 s answer window ----------------
     private fun listen(c: Context) {
         if (!ringing || decided) return
+        voskFailed = false
         val end = System.currentTimeMillis() + LISTEN_MS
         val er = Runnable {
             if (ringing && !decided) {
+                stopVosk()
                 try { rec?.destroy() } catch (_: Exception) {}
                 rec = null
                 restore(c)
@@ -272,6 +279,8 @@ object TonyCall {
 
     private fun startRec(c: Context, end: Long) {
         if (!ringing || decided || System.currentTimeMillis() >= end) return
+        if (vosk != null || voskBusy) return
+        if (!voskFailed && !online(c)) { startVosk(c, end); return }
         try {
             try { rec?.destroy() } catch (e: Exception) { }
             val r = SpeechRecognizer.createSpeechRecognizer(c)
@@ -285,15 +294,60 @@ object TonyCall {
                 override fun onEvent(t: Int, p: Bundle?) { }
                 override fun onPartialResults(b: Bundle?) { handle(c, b) }
                 override fun onResults(b: Bundle?) { if (!handle(c, b)) ui.postDelayed({ startRec(c, end) }, 150) }
-                override fun onError(e: Int) { ui.postDelayed({ startRec(c, end) }, 250) }
+                override fun onError(e: Int) { if (voskFailed) ui.postDelayed({ startRec(c, end) }, 250) else startVosk(c, end) }
             })
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ur-PK")
                         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             r.startListening(i)
-        } catch (e: Exception) { }
+        } catch (e: Exception) { if (!voskFailed) startVosk(c, end) }
+    }
+
+    private fun online(c: Context): Boolean {
+        val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    private fun startVosk(c: Context, end: Long) {
+        if (!ringing || decided || vosk != null || voskBusy) return
+        try { rec?.destroy() } catch (_: Exception) {}
+        rec = null
+        voskBusy = true
+        TonyOffline.mute(LISTEN_MS)
+        Thread {
+            val s = try {
+                TonyOffline.model(c)?.let { org.vosk.android.SpeechService(org.vosk.Recognizer(it, 16000f), 16000f) }
+            } catch (_: Exception) { null }
+            ui.post {
+                voskBusy = false
+                if (s == null) { voskFailed = true; startRec(c, end); return@post }
+                if (!ringing || decided || System.currentTimeMillis() >= end) { s.shutdown(); return@post }
+                vosk = s
+                s.startListening(object : org.vosk.android.RecognitionListener {
+                    override fun onPartialResult(h: String?) { hear(c, h) }
+                    override fun onResult(h: String?) { hear(c, h) }
+                    override fun onFinalResult(h: String?) { hear(c, h) }
+                    override fun onError(e: Exception?) { }
+                    override fun onTimeout() { }
+                })
+            }
+        }.start()
+    }
+
+    private fun hear(c: Context, json: String?) {
+        val t = try {
+            org.json.JSONObject(json ?: return).let { it.optString("text").ifEmpty { it.optString("partial") } }
+        } catch (_: Exception) { return }
+        if (t.isNotBlank()) handle(c, Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(t)) })
+    }
+
+    private fun stopVosk() {
+        val s = vosk ?: return
+        vosk = null
+        try { s.stop(); s.shutdown() } catch (_: Exception) {}
     }
 
     private fun handle(c: Context, b: Bundle?): Boolean {
@@ -310,6 +364,7 @@ object TonyCall {
     private fun act(c: Context, accept: Boolean) {
         try { rec?.destroy() } catch (e: Exception) { }
         rec = null
+        stopVosk()
         var done = false
         try {
             val tm = c.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
@@ -358,6 +413,7 @@ object TonyCall {
         if (!decided) decided = true
         try { rec?.destroy() } catch (e: Exception) { }
         rec = null
+        stopVosk()
         restore(c)
     }
 
@@ -377,6 +433,8 @@ object TonyCall {
         endRun?.let { ui.removeCallbacks(it) }; endRun = null
         try { rec?.destroy() } catch (e: Exception) { }
         rec = null
+        stopVosk()
+        am(c).abandonAudioFocus(focus)
         try { tts?.stop() } catch (e: Exception) { }
         restore(c.applicationContext)
     }

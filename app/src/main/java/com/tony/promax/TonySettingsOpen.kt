@@ -1,7 +1,14 @@
 package com.tony.promax
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.HandlerThread
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -136,6 +143,9 @@ object TonySettingsOpen {
     fun open(ctx: Context, page: String): String {
         val c = ctx.applicationContext
         val key = resolve(page)
+        // learned map first: exact deep items, or anything that has no direct screen
+        if (!page.trim().lowercase().let { it == "settings" || it in ALL_KEYS })
+            SettingsMap.go(c, page, key == "settings")?.let { return it }
         var ok = false
         for (i in intents(c, key)) {
             try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); ok = true; break } catch (e: Exception) { }
@@ -186,6 +196,7 @@ object TonySettingsOpen {
             val ov = OPENV.containsMatchIn(t)
             if (sw && CLOSEV.containsMatchIn(t) && !ov) return "close"
             if (ov) {
+                if (sw) SettingsMap.titleIn(t)?.let { return "open:$it" }
                 for (p in PAGES) if (p.rx.containsMatchIn(t) && p.key !in SKIP && (!(p.key in NEEDSET) || sw)) return "open:" + p.key
                 if (sw) return "open:settings"
             }
@@ -250,4 +261,188 @@ object TonySettingsOpen {
         }
     }
 
+}
+
+/** Learns the Settings menu tree (book-style paths) into SQLite and walks it step by step. */
+object SettingsMap {
+    private const val SEP = " > "
+    private const val ROOT = "Settings"
+    private val ROOT_TITLES = setOf("settings", "سیٹنگز", "ترتیبات", "सेटिंग", "सेटिंग्स")
+    /** final rows that are never clicked automatically */
+    private val RISKY = Regex("reset|erase|delete|uninstall|deactivate|remove|ری سیٹ|مٹا|حذف|रीसेट|हटा|मिटा", RegexOption.IGNORE_CASE)
+    private val worker by lazy { Handler(HandlerThread("tony-setmap").apply { start() }.looper) }
+    @Volatile private var db: Db? = null
+    @Volatile private var walking = false
+    private var current: String? = null
+    private var eventTitle: String? = null
+    private var pending: Runnable? = null
+
+    private class Db(c: Context) : SQLiteOpenHelper(c, "tony_settings_map.db", null, 1) {
+        override fun onCreate(d: SQLiteDatabase) {
+            d.execSQL("CREATE TABLE nodes(id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER, title TEXT, depth INTEGER, full_path TEXT UNIQUE, component_name TEXT)")
+        }
+        override fun onUpgrade(d: SQLiteDatabase, o: Int, n: Int) { }
+    }
+
+    private fun db(c: Context): Db = db ?: synchronized(this) { db ?: Db(c.applicationContext).also { db = it } }
+
+    private fun paths(c: Context, where: String, vararg args: String): List<String> {
+        val out = ArrayList<String>()
+        db(c).readableDatabase.rawQuery("SELECT full_path FROM nodes WHERE $where ORDER BY depth, id", args).use { while (it.moveToNext()) out.add(it.getString(0)) }
+        return out
+    }
+
+    private fun put(c: Context, path: String, component: String) {
+        val parts = path.split(SEP)
+        var parentId = 0L
+        if (parts.size > 1) db(c).readableDatabase.rawQuery("SELECT id FROM nodes WHERE full_path=?", arrayOf(parts.dropLast(1).joinToString(SEP)))
+            .use { if (it.moveToFirst()) parentId = it.getLong(0) }
+        val v = ContentValues()
+        v.put("parent_id", parentId); v.put("title", parts.last()); v.put("depth", parts.size - 1); v.put("full_path", path); v.put("component_name", component)
+        db(c).writableDatabase.insertWithOnConflict("nodes", null, v, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    // ---------------- passive learning ----------------
+    fun onEvent(svc: AccessibilityService, e: AccessibilityEvent) {
+        val pkg = e.packageName?.toString() ?: return
+        if (!pkg.contains("settings", true) || walking) return
+        val state = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val text = if (state) e.text.firstOrNull()?.toString() else null
+        val comp = if (state) pkg + "/" + (e.className ?: "") else pkg
+        worker.post {
+            if (text != null) eventTitle = text
+            pending?.let { worker.removeCallbacks(it) }
+            val r = Runnable { try { scan(svc, comp) } catch (x: Exception) { } }
+            pending = r
+            worker.postDelayed(r, 700L)
+        }
+    }
+
+    private fun all(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>()
+        out.add(root)
+        var i = 0
+        while (i < out.size && out.size < 600) {
+            val n = out[i++]
+            for (k in 0 until n.childCount) n.getChild(k)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun clean(s: CharSequence?) = s?.toString()?.replace(">", "›")?.replace("\n", " ")?.trim().orEmpty()
+
+    /** clickable row around a title, or null for headers */
+    private fun row(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var x: AccessibilityNodeInfo? = n
+        var d = 0
+        while (x != null && d < 4) { if (x.isClickable) return x; x = x.parent; d++ }
+        return null
+    }
+
+    private fun items(root: AccessibilityNodeInfo): List<Pair<String, AccessibilityNodeInfo>> =
+        all(root).filter { it.viewIdResourceName?.endsWith(":id/title") == true }
+            .mapNotNull { n -> val t = clean(n.text); val r = row(n); if (t.isEmpty() || r == null) null else t to r }
+
+    private fun pageTitle(root: AccessibilityNodeInfo): String {
+        for (n in all(root)) {
+            val id = n.viewIdResourceName.orEmpty()
+            if (id.endsWith("collapsing_toolbar") || id.endsWith(":id/action_bar")) {
+                val t = clean(n.contentDescription).ifEmpty { all(n).map { clean(it.text) }.firstOrNull { it.isNotEmpty() }.orEmpty() }
+                if (t.isNotEmpty()) return t
+            }
+        }
+        return clean(eventTitle)
+    }
+
+    private fun scan(svc: AccessibilityService, component: String) {
+        val root = svc.rootInActiveWindow ?: return
+        if (root.packageName?.toString()?.contains("settings", true) != true) return
+        val title = pageTitle(root)
+        val isRoot = title.lowercase() in ROOT_TITLES || component.contains("Homepage", true)
+        val cur = current?.split(SEP)
+        val path: String? = when {
+            isRoot -> ROOT
+            title.isEmpty() -> null
+            cur != null && cur.last().equals(title, true) -> current
+            else -> {
+                val child = current?.let { paths(svc, "full_path=?", it + SEP + title).firstOrNull() }
+                val up = cur?.indexOfLast { it.equals(title, true) } ?: -1
+                child ?: if (up >= 0) cur!!.take(up + 1).joinToString(SEP) else paths(svc, "title=? COLLATE NOCASE", title).singleOrNull()
+            }
+        }
+        current = path
+        if (path == null) return    // parent unknown: better to skip than to store a wrong path
+        put(svc, path, component)
+        for ((t, _) in items(root)) put(svc, path + SEP + t, "")
+    }
+
+    // ---------------- search and walk ----------------
+    fun titleIn(text: String): String? {
+        val d = db ?: return null
+        var best: String? = null
+        d.readableDatabase.rawQuery("SELECT DISTINCT title FROM nodes WHERE depth>0 AND length(title)>=4", null).use {
+            while (it.moveToNext()) { val t = it.getString(0); if (text.contains(t.lowercase()) && t.length > (best?.length ?: 0)) best = t }
+        }
+        return best
+    }
+
+    /** null when the map does not know this item */
+    fun go(c: Context, query: String, partial: Boolean): String? {
+        val q = clean(query)
+        if (q.length < 3 || TonyAccessService.instance == null) return null
+        var path = paths(c, "depth>=? AND title=? COLLATE NOCASE", if (partial) "1" else "2", q).firstOrNull()
+        if (path == null && partial) path = paths(c, "depth>0 AND instr(lower(title), lower(?))>0", q).firstOrNull()
+        val target = path ?: return null
+        if (walking) return "OK: ابھی پچھلا راستہ چل رہا ہے۔"
+        walking = true
+        worker.post { try { walk(c.applicationContext, target.split(SEP)) } catch (e: Exception) { } finally { walking = false; current = null } }
+        return "OK: راستہ: $target، وہاں لے جا رہا ہوں۔"
+    }
+
+    /** finds a row by title, scrolling down the page when needed */
+    private fun find(svc: AccessibilityService, title: String, seen: MutableSet<String>): AccessibilityNodeInfo? {
+        var lastSize = -1
+        for (i in 0 until 12) {
+            val root = svc.rootInActiveWindow ?: return null
+            val list = items(root)
+            list.firstOrNull { it.first.equals(title, true) }?.let { return it.second }
+            list.forEach { seen.add(it.first) }
+            val sc = all(root).firstOrNull { it.isScrollable } ?: return null
+            if (!sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) || (i > 1 && seen.size == lastSize)) return null
+            lastSize = seen.size
+            Thread.sleep(600)
+        }
+        return null
+    }
+
+    private fun walk(c: Context, parts: List<String>) {
+        c.startActivity(Intent("android.settings.SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        Thread.sleep(1200)
+        for (i in 1 until parts.size) {
+            val svc = TonyAccessService.instance ?: return
+            val seen = LinkedHashSet<String>()
+            val r = find(svc, parts[i], seen)
+            if (r == null) {
+                if (seen.isNotEmpty()) refresh(c, parts.take(i).joinToString(SEP), seen)
+                return say(c, "'${parts[i]}' نہیں ملا، اس شاخ کو اپ ڈیٹ کر دیا ہے")
+            }
+            val last = i == parts.size - 1
+            // the final switch or destructive row is left for the user to press
+            if (last && (RISKY.containsMatchIn(parts[i]) || all(r).any { it.isCheckable })) return say(c, "'${parts[i]}' سامنے ہے، خود دبائیں")
+            if (!r.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return say(c, "'${parts[i]}' پر کلک نہیں ہو سکا")
+            Thread.sleep(1000)
+        }
+    }
+
+    /** replaces only this branch: drops children no longer on the page, adds new ones */
+    private fun refresh(c: Context, parent: String, seen: Set<String>) {
+        for (p in paths(c, "substr(full_path,1,?)=?", (parent + SEP).length.toString(), parent + SEP)) {
+            if (p.removePrefix(parent + SEP).substringBefore(SEP) !in seen) db(c).writableDatabase.delete("nodes", "full_path=?", arrayOf(p))
+        }
+        seen.forEach { put(c, parent + SEP + it, "") }
+    }
+
+    private fun say(c: Context, m: String) {
+        Handler(Looper.getMainLooper()).post { Toast.makeText(c, m, Toast.LENGTH_LONG).show() }
+    }
 }
