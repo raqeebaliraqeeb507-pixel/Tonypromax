@@ -140,14 +140,121 @@ object TonyCall {
         }
     }
 
+    // ---------------- speaker for Tony's own calls + spoken message ----------------
+    private var speakerUntil = 0L
+    private var msg: String? = null
+    private var report: ((String, Boolean) -> Unit)? = null
+    private var answered = false
+    private var delivered = false
+    private var offhook = false
+    private var msgTts: TextToSpeech? = null
+    private var oldMusic = -1
+    private var poll: Runnable? = null
+
+    fun expectSpeaker() { speakerUntil = System.currentTimeMillis() + 60000L }
+
+    /** done(text, askRetry) is called once after the call ends */
+    fun setMessage(message: String, done: (String, Boolean) -> Unit) {
+        clearMessage()
+        msg = message; report = done
+    }
+
+    fun clearMessage() {
+        poll?.let { ui.removeCallbacks(it) }; poll = null
+        try { msgTts?.stop(); msgTts?.shutdown() } catch (_: Exception) {}
+        msgTts = null; msg = null; report = null
+        answered = false; delivered = false; offhook = false
+    }
+
+    fun onOffhook(c: Context) {
+        if (System.currentTimeMillis() < speakerUntil) { speakerUntil = 0L; enableLoudSpeaker(c) }
+        if (msg == null || offhook) return
+        offhook = true
+        val ctx = c.applicationContext
+        // OFFHOOK starts while still ringing: wait for the dialer's call timer (00:0x) before speaking
+        val end = System.currentTimeMillis() + 90000L
+        poll = object : Runnable {
+            override fun run() {
+                if (msg == null) return
+                if (timerVisible()) { answered = true; ui.postDelayed({ sayMessage(ctx) }, 1200) }
+                else if (System.currentTimeMillis() < end) ui.postDelayed(this, 500)
+            }
+        }.also { ui.post(it) }
+    }
+
+    private fun timerVisible(): Boolean {
+        val root = TonyAccessService.instance?.rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (listOf("dialer", "incallui", "telecom", "phone", "contacts").none { pkg.contains(it) }) return false
+        val timer = Regex("0{1,2}:[0-5]\\d")
+        val q = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        q.add(root)
+        var n = 0
+        while (q.isNotEmpty() && n++ < 300) {
+            val x = q.removeFirst()
+            if (timer.matches(x.text?.toString()?.trim().orEmpty())) return true
+            for (i in 0 until x.childCount) x.getChild(i)?.let { q.add(it) }
+        }
+        return false
+    }
+
+    private fun sayMessage(c: Context) {
+        val text = msg ?: return
+        msgTts = TextToSpeech(c) { st ->
+            val t = msgTts
+            if (st != TextToSpeech.SUCCESS || t == null) return@TextToSpeech
+            val r = t.setLanguage(Locale("ur", "PK"))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale("hi", "IN"))
+            t.setSpeechRate(0.85f)
+            // media stream at full volume: the call's own mic picks it up from the loudspeaker
+            val a = am(c)
+            oldMusic = a.getStreamVolume(AudioManager.STREAM_MUSIC)
+            a.setStreamVolume(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) { }
+                override fun onDone(id: String?) { ui.post { spoken(c) } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { }
+            })
+            t.speak("السلام علیکم، میں سر کا اسسٹنٹ ٹونی پرو میکس بول رہا ہوں۔ $text", TextToSpeech.QUEUE_FLUSH, null, "callmsg")
+        }
+    }
+
+    private fun spoken(c: Context) {
+        try { am(c).setStreamVolume(AudioManager.STREAM_MUSIC, oldMusic, 0) } catch (_: Exception) {}
+        if (msg == null) return
+        delivered = true
+        ui.postDelayed({
+            if (msg == null) return@postDelayed
+            try {
+                if (Build.VERSION.SDK_INT >= 28 && has(c, Manifest.permission.ANSWER_PHONE_CALLS))
+                    (c.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).endCall()
+            } catch (_: Exception) {}
+        }, 3000)
+    }
+
+    fun onIdle(c: Context) {
+        if (!offhook) return
+        if (msg != null && !delivered) try { if (msgTts != null) am(c).setStreamVolume(AudioManager.STREAM_MUSIC, oldMusic, 0) } catch (_: Exception) {}
+        val done = report
+        val text = when {
+            delivered -> "سر، پیغام سنا دیا گیا ہے۔"
+            answered -> "سر، پیغام پورا ہونے سے پہلے کال کٹ گئی۔ دوبارہ کوشش کروں یا پیغام بھیج دوں؟"
+            else -> "سر، کال نہیں اٹھائی گئی یا مصروف ہے۔ دوبارہ کوشش کروں یا پیغام بھیج دوں؟"
+        }
+        val ask = !delivered
+        clearMessage()
+        done?.invoke(text, ask)
+    }
+
     fun enableLoudSpeaker(c: Context) {
         val ctx = c.applicationContext
-        val delays = longArrayOf(600L, 1600L, 3000L)
+        val delays = longArrayOf(0L, 600L, 1600L, 3000L)
         for (d in delays) {
             ui.postDelayed({
                 try {
                     val a = am(ctx)
-                    a.mode = AudioManager.MODE_IN_CALL
+                    a.mode = AudioManager.MODE_IN_COMMUNICATION
                     @Suppress("DEPRECATION")
                     a.isSpeakerphoneOn = true
                     if (Build.VERSION.SDK_INT >= 31) {
@@ -406,7 +513,7 @@ object TonyCall {
             }
         } catch (_: Exception) {}
         restore(c)
-        if (accept) enableLoudSpeaker(c)
+        if (accept) { expectSpeaker(); enableLoudSpeaker(c) }
     }
 
     private fun finish(c: Context) {

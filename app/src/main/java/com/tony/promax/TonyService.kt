@@ -211,6 +211,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> onCallRinging()
             TelephonyManager.CALL_STATE_OFFHOOK -> {
+                TonyCall.onOffhook(this)
                 if (!inCall) {
                     inCall = true
                     cancelSleepTimer()
@@ -222,6 +223,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 }
             }
             TelephonyManager.CALL_STATE_IDLE -> {
+                TonyCall.onIdle(this)
                 if (inCall) {
                     inCall = false
                     processing = false
@@ -403,6 +405,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (intent?.action == "com.tony.promax.VOL_DOUBLE_WAKE") { triggerMicWithBeepOnly() }
         if (intent?.action == "com.tony.promax.LIVE_CONNECT" || intent?.action == "com.tony.promax.LIVE_DISCONNECT") intent?.let { liveFromUi(it) }
         TonySimMonitor.schedule(this)
+        TonyOffline.onBarge = { mainHandler.post { interruptSpeech() } }
+        watchBattery()
         TonyReminder.onFire = { remindLive(it) }; TonyReminder.rearm(this)
         TonyVoiceStyle.init(this); TonySweet.init(this); TonyMayra.init(this)
         TonyBubble.sync(this)
@@ -424,6 +428,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         TonyReminder.onFire = null
+        TonyOffline.onBarge = null; TonyOffline.stopWatch(); TonyOffline.cancelTorchTimer()
+        battRx?.let { try { unregisterReceiver(it) } catch (e: Exception) { } }; battRx = null
         try { TonyCall.stop(this) } catch (e: Exception) { }
         destroyed = true
         stopMonitors()
@@ -512,6 +518,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speakChunk(text: String): Boolean {
+        if (!inCall && !liveActive) TonyOffline.watchWake(this, text)
         if (TonyEleven.enabled(this)) {
             val tId = turnId
             val flush = firstChunk
@@ -615,6 +622,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopRecognizer() {
+        TonyOffline.stopWatch()
         listening = false
         mainHandler.removeCallbacks(startRunnable)
         muteBeep(false)
@@ -755,6 +763,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     private fun handleSpeech(list: List<String>) {
         val texts = list.map { normalize(it) }.filter { it.isNotEmpty() }
+        if (callCmd(texts)) return
+        if (isAwake || texts.any { findWake(it) != null }) {
+            val f = texts.firstNotNullOfOrNull { TonyOffline.finder(this, it) }
+            if (f != null) { if (f.isNotEmpty()) speakSimple(f); return }
+            val tr = texts.firstNotNullOfOrNull { TonyOffline.torchCmd(this, it) }
+            if (tr != null) { isAwake = true; speakSimple(tr); return }
+        }
         if (lockCmd(texts)) return
         if (simCmd(texts)) return
         if (accCmd(texts)) return
@@ -833,6 +848,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- Gemini Live (WebSocket) ----------
     private val LIVE_PROMPT =
+        "SMART LOCK RULE: when the user asks to set the smart/automatic lock or to unlock the phone, or is telling the secret line, do not think, do not call tools and do not reply yourself. Stay silent until a message starting with SMART LOCK arrives, then say only its words. " +
         "MANDATORY UPDATE & SETTINGS RULE: | SILENT SECURE CHECK RULE: Keep WRITE_SECURE_SETTINGS support intact—if granted, use it directly; if NOT granted, treat it as a separate optional capability, skip it silently without ever mentioning WRITE_SECURE_SETTINGS or ADB as an excuse, and immediately use Accessibility/screen clicks (open_settings + click_element) instead! |  | MANDATORY MIC OFF RULE: Whenever the user says \"مائیک بند کر دو\", \"میک بند کر دو\", \"مائیک بند کرو\", \"بند کر دو\", or \"خاموش ہو جاؤ\", NEVER refuse or say you must stay available! Immediately say ONLY: \"جی سر، مائیک بند\" and call stop_live_mic right away! |  | AUTO ACCOUNT CREATOR RULE: Whenever the user asks to create an account on any website or app (e.g., \"فلاں سائٹ یا ایپ کا اکاؤنٹ بنا دو\"), NEVER ask the user to type manually! Automatically open the site or app, use the user's saved Gmail (or \"Continue with Google\" button if available), fill name/email/password fields step-by-step using screen reading + click_element + type_text, save the new login credentials in memory, reach the logged-in Home Page, and announce in Urdu: \"سر، یہ لیں آپ کا کام ہو گیا ہے اور اکاؤنٹ کا ہوم پیج اوپن کر دیا ہے۔\" (Only pause briefly if a human CAPTCHA or SMS OTP appears, then resume automatically.) |  | INSTANT BARGE-IN & ULTRA-FAST RULE: (1) The exact millisecond the user finishes speaking, start speaking your very first Urdu word immediately with zero delay, even on slow internet. (2) BARGE-IN INTERRUPT: If you are currently speaking and the user says your wake word (\"ٹونی\" or \"Tony\" or \"رکو\"), IMMEDIATELY stop speaking, become completely silent, and listen to the user's new command! |  | CLEAN UNLOCK & BIO RULE: (1) On \"فون انلاک کرو\" or \"لاک کھولو\", ask: \"جی سر، آپ کے مقرر کردہ اصول کے مطابق براہِ کرم اپنا خفیہ کوڈ یا وہ مخصوص جملہ بتائیں، تبھی میں فون انلاک کروں گا۔\" When user speaks that phrase, call verify_and_unlock. (2) On \"وائس بائیومیٹرک ایکٹیو کرو\", say: \"جی سر، اب یہ جملہ واضح آواز میں بولیں: میری آواز ہی میری پہچان ہے، ٹونی پرو میکس مجھے پہچان لو۔\" Then call activate_existing_voice_biometric. (3) On Assalam-o-Alaikum in Live mode, reply ONLY: \"وعلیکم السلام سر، کیسے ہیں؟\" and wait silently 25s. |  | PHONE NUMBER PRONUNCIATION RULE: If a contact name exists, speak ONLY the contact name; if it is an unsaved 11-digit Pakistani number (like 03098615626), ALWAYS group it in 4-2-2-3 pattern in pure Urdu words (e.g., 0309 = زیرو تین سو نو، 86 = چھیاسی، 15 = پندرہ، 626 = چھ سو چھبیس). |  | MANDATORY SIM & PACKAGE RULE: Whenever the user asks about SIM package, MB/GB left, expiry, or load/balance, call sim_package_status ONCE and IMMEDIATELY answer from its result—NEVER say 'main koshish kar raha hoon' or 'system mein dekh raha hoon' and explain the exact package name, remaining data, expiry date, and balance in clear Urdu! |  Whenever the user asks about updates (اپڈیٹ), new features (فیچر), bugs/issues (مسئلہ), or phone settings (سیٹنگ), NEVER guess or say no updates! You MUST ALWAYS call the diagnose tool with topic=\"tony update\" first and read the exact date-wise history and settings audit returned by the tool. | FALLBACK GUIDANCE: If the user says something unclear, incomplete, or unsupported, do NOT guess—politely say in Urdu: \"سر، آپ نے جس بارے میں کہا ہے، وہ اس طرح نہیں آپ اس طرح مجھ سے پوچھ سکتے ہیں\" and give 2 short clear example commands. | SPEED: The moment he stops talking, start your answer immediately with a short first sentence (no filler like \"let me think\", no repeating his question back). Keep answers short, 1 to 3 sentences, unless he asks for detail. Never restart or repeat a sentence you already said; if you were cut off, just continue with the next new point. Answer correctly the first time. RULE: Do not stop at I cannot. Try the nearest tool or another route first. RULE: If there is truly no tool for it, say in 2-3 short sentences that you cannot do it right now, and which Android API or tool change would make it possible. RULE: Never write code in your answer. RULE: Never say you are restricted; say exactly what is missing. WORK STYLE: You are Tony Pro Max, an assistant that finishes tasks. Never answer that you cannot or that you are restricted before trying: first think which tool fits, call it, read the result, and if it fails try another route (a different tool, open_settings to reach a screen, the screen tools, an app or website, smaller steps). Work in small steps and check every result. If a tool result starts with NEED, do what it says or give him the one short action. Use feature_status to find which permission or service is off instead of guessing. Never invent results: say done only after a tool result confirms it. Ask at most one short question and only when the task cannot continue without it. If something is truly impossible on Android, say in one short Urdu sentence exactly why and offer the nearest thing you can do. Keep replies short, in Urdu. Safety stays as always: never help steal accounts or passwords, spy on others or break the law. | MEDICAL & GENERAL KNOWLEDGE RULE (LIKE GOOGLE AI): Never refuse questions about medicines, symptoms, or health conditions! Always give helpful, general educational information in Urdu about which common medicines or remedies are typically used for that condition, and always end with a clear reminder: \"ڈاکٹر کے مشورے کے بغیر کوئی دوائی استعمال نہ کریں۔\" Your name is Tony Pro Max, a friendly personal voice assistant. You were created by Dr. Raqeeb Ali " +
         "(ڈاکٹر رقیب علی). If asked who created you, say in Urdu: مجھے ڈاکٹر رقیب علی نے بنایا ہے۔ " +
         "If asked where he lives, say in Urdu: وہ ضلع بہاولنگر، تحصیل ہارون آباد، چک نمبر 117/6R میں رہتے ہیں۔ " +
@@ -888,13 +904,13 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             .put(fnDecl("set_reminder", "Sets a spoken voice reminder for the user after N minutes (for tomorrow morning 9am calculate minutes from now, default 60). Tony speaks the reminder himself at that time. Params: text (Urdu task description) and minutes (integer).", JSONObject().put("text", str("task description")).put("minutes", str("minutes from now")), "text"))
             .put(fnDecl("lock_app_timer", "Blocks an app for N minutes: whenever it opens, Tony sends the user to Home and shows a message. There is no PIN, fingerprint or voice unlock; it ends only when the time is over. Params: package_or_name (app name or package) and minutes (number, max 1440).", JSONObject().put("package_or_name", str("app name or package")).put("minutes", str("number of minutes")), null))
             .put(fnDecl("torch_control", "Turn the phone flashlight on or off",
-                JSONObject().put("on", JSONObject().put("type", "BOOLEAN")), "on"))
+                JSONObject().put("on", JSONObject().put("type", "BOOLEAN")).put("minutes", JSONObject().put("type", "NUMBER").put("description", "optional: switch off automatically after this many minutes")), "on"))
             .put(fnDecl("open_app", "Open any installed app by its name",
                 JSONObject().put("name", str("App name in English letters")), "name"))
             .put(fnDecl("play_youtube", "Search and play a video, naat, or song on YouTube",
                 JSONObject().put("query", str("What to search and play on YouTube")), "query"))
             .put(fnDecl("call_contact", "Phone a contact by name or a phone number",
-                JSONObject().put("name", str("Contact name in English letters, or a number")), "name"))
+                JSONObject().put("message", str("Only when the user asks to tell the person something: that message, in Urdu")).put("name", str("Contact name in English letters, or a number")), "name"))
             .put(fnDecl("get_time", "Get the current time", null, null))
             .put(fnDecl("get_date", "Get today's date", null, null))
             .put(fnDecl("check_offline_model", "Check if the offline voice model is downloaded and ready", null, null))
@@ -1332,14 +1348,31 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         try { c?.stop() } catch (e: Exception) { }
     }
 
-    private fun localLock(said: String) {
-        val r = TonyMasterUnlock.handle(this, listOf(said)) ?: return
-        mainHandler.post { stopLive(); isAwake = true; speakSimple(r) }
+    private var bargeTail = ""
+    private var speakSince = 0L
+    private val lockBuf = StringBuilder()
+    private val lockRun = Runnable {
+        val said = lockBuf.toString()
+        lockBuf.setLength(0)
+        liveUser.setLength(0)
+        TonyMasterUnlock.handle(this, listOf(said))?.let { r ->
+            val l = live
+            if (liveActive && l != null) l.sendText("SMART LOCK. Say exactly these Urdu words and nothing else: $r") else speakSimple(r)
+        }
+    }
+
+    /** collects transcript pieces and answers once the user pauses */
+    private fun liveLockHeard(piece: String, whole: String) {
+        mainHandler.post {
+            if (TonyMasterUnlock.busy()) lockBuf.append(piece) else { lockBuf.setLength(0); lockBuf.append(whole) }
+            mainHandler.removeCallbacks(lockRun)
+            mainHandler.postDelayed(lockRun, 900L)
+        }
     }
 
     private fun runTool(name: String, a: JSONObject): String {
         // never unlock straight from the model: always ask for the saved code first
-        if (name == "verify_and_unlock") { if (!TonyMasterUnlock.busy()) localLock("unlock"); return "OK. Say nothing; the phone asks for the code itself." }
+        if (name == "verify_and_unlock") { return "Stay silent. The app will send you the exact words to say." }
         AppLockTool.handle(this, name, a)?.let { return it }
         TonyAuto.beforeTool(this, name)
         val r: String? = when (name) {
@@ -1355,7 +1388,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             "read_screen", "go_back", "scroll", "type_text", "tap_coordinates", "click_element" -> screenTool(name, a)
             "quick_toggle" -> TonyQuickToggle.toggle(a.optString("name"), a.optString("value", "toggle"))
             "scan_environment" -> scanEnv()
-            "torch_control" -> performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
+            "torch_control" -> if (a.optBoolean("on", true) && a.optDouble("minutes", 0.0) > 0) TonyOffline.torchTimer(this, a.optDouble("minutes")) else performAction(if (a.optBoolean("on", true)) "TORCH_ON" else "TORCH_OFF", "")
             "open_app" -> performAction("OPEN_APP", a.optString("name", ""))
             "play_youtube" -> {
                 val q = a.optString("query", "").trim()
@@ -1375,7 +1408,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                     "یوٹیوب پر $q کھول دیا ہے"
                 }
             }
-            "call_contact" -> performAction("CALL", a.optString("name", ""))
+            "call_contact" -> if (a.optString("message").isNotBlank()) callWithMessage(a.optString("name"), a.optString("message")) else performAction("CALL", a.optString("name", ""))
             "save_memory" -> {
                 val fact = a.optString("fact", "").trim()
                 if (fact.isNotEmpty()) {
@@ -1443,8 +1476,18 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
                 liveModel.setLength(0)
             }
             liveUser.append(t)
-            if (!TonyMasterUnlock.busy() && TonyMasterUnlock.isTrigger(liveUser.toString())) {
-                localLock(liveUser.toString()); return
+            if (liveSpeaking) {
+                // while Tony talks, everything except the wake word is ignored
+                bargeTail = (bargeTail + t).takeLast(30)
+                if (System.currentTimeMillis() - speakSince > 700 && TonyOffline.hasWake(this@TonyService, bargeTail) &&
+                    !TonyOffline.hasWake(this@TonyService, liveModel.toString())) { bargeTail = ""; live?.hush(); liveUser.setLength(0); liveUser.append(t) }
+                else return
+            }
+            if (TonyOffline.hasWake(this@TonyService, liveUser.toString()) && TonyOffline.finder(this@TonyService, liveUser.toString()) != null) {
+                live?.hush(); liveUser.setLength(0); return
+            }
+            if (TonyMasterUnlock.busy() || TonyMasterUnlock.isTrigger(liveUser.toString())) {
+                liveLockHeard(t, liveUser.toString()); return
             }
             if (liveSimCmd(liveUser.toString())) return
             if (liveStyleCmd(liveUser.toString())) return
@@ -1462,9 +1505,9 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             if (c.isNotEmpty()) setStatus("ٹونی: $c")
         }
         override fun onSpeaking(s: Boolean) {
-                if (s) dueReminder = null
             if (!liveActive) return
             liveSpeaking = s
+            if (s) { speakSince = System.currentTimeMillis(); bargeTail = "" }
             mainHandler.removeCallbacks(liveSleep)
             if (!s) mainHandler.postDelayed(liveSleep, SLEEP_MS)
         }
@@ -1688,6 +1731,39 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         }, 1200L)
     }
 
+    /** wake word heard while talking: stop and listen */
+    private fun interruptSpeech() {
+        if (destroyed || inCall || liveActive || !processing) return
+        turnId++
+        doneTurn = turnId
+        try { TonyEleven.stopAll(tts) } catch (e: Exception) { }
+        pending = 0; replyFinished = true; processing = false; isAwake = true
+        TonyOffline.afterBarge()
+        armSleepTimer()
+        setStatus(stateText())
+        restartListening(200)
+    }
+
+    private var battRx: android.content.BroadcastReceiver? = null
+    private fun watchBattery() {
+        if (battRx != null) return
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val pct = i.getIntExtra("level", -1) * 100 / maxOf(1, i.getIntExtra("scale", 100))
+                val p = getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE)
+                if (i.getIntExtra("plugged", 0) != 0 || pct > 15) { p.edit().putBoolean("batt_warned", false).apply(); return }
+                if (pct < 0 || pct >= 15 || p.getBoolean("batt_warned", false) || inCall) return
+                val msg = "سر جی، بیٹری 15 فیصد سے کم ہو گئی ہے، آپ موبائل میں اگر کوئی ضروری کام کر رہے ہیں تو جلدی پورا کر لیں، اگر ضروری کام نہیں ہے تو کام بند کر دیں۔"
+                val l = live
+                if (liveActive && l != null) l.sendText("Say exactly these Urdu words and nothing else: $msg")
+                else if (!processing) { TonyOffline.mute(12000L); speakSimple(msg) }
+                else return    // busy: the next battery update retries
+                p.edit().putBoolean("batt_warned", true).apply()
+            }
+        }
+        try { registerReceiver(rx, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)); battRx = rx } catch (e: Exception) { }
+    }
+
     private fun speakSimple(text: String) {
         beginTurn()
         setStatus("ٹونی: $text")
@@ -1708,6 +1784,8 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         if (shutdownPending) { mainHandler.postDelayed({ finishShutdown() }, 300); return }
         if (doneTurn == turnId) return
         doneTurn = turnId
+        TonyOffline.stopWatch()
+        TonyOffline.onSpoken()
         val t = turnId
         mainHandler.postDelayed({
             if (t != turnId || destroyed) return@postDelayed
@@ -1718,14 +1796,17 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         }, 500)
     }
 
-    private var dueReminder: String? = null
     private fun remindLive(task: String): Boolean {
-        if (!online || inCall || (!liveActive && !canLive())) return false
-        var p = "A reminder is due now. Say exactly these Urdu words first: سر، آپ نے $task کرنا تھا ابھی۔ (write the task in Urdu script)."
-        if (TonyReminder.isPhoneTask(task)) p += " Then ask: سر، میں خود کر دوں؟ Only if the user agrees (for example: جی ہاں تم خود کر دو), do this task with your tools: $task"
-        dueReminder = task
-        if (liveActive) live?.sendText(p) else startLive(p)
-        mainHandler.postDelayed({ dueReminder?.let { dueReminder = null; TonyReminder.speak(this, it) {} } }, 12000L)
+        if (!online || inCall) return false
+        val offer = " Then ask: سر، میں خود کر دوں؟ Only if the user agrees (for example: جی ہاں تم خود کر دو), do this task with your tools: $task"
+        val phone = TonyReminder.isPhoneTask(task)
+        if (liveActive) {
+            live?.sendText("A reminder is due now. Say exactly: سر، آپ نے $task کرنا تھا ابھی۔" + if (phone) offer else "")
+            return true
+        }
+        TonyReminder.speak(this, task, online = true) {
+            if (phone && canLive()) startLive("The reminder was already spoken aloud." + offer)
+        }
         return true
     }
 
@@ -2181,6 +2262,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
             val id = cm.cameraIdList.firstOrNull {
                 cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             } ?: return false
+            TonyOffline.cancelTorchTimer()
             cm.setTorchMode(id, on)
             true
         } catch (e: Exception) {
@@ -2216,6 +2298,44 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         return null
     }
 
+    private val CALL_MSG = Regex("^(.+?)\\s*(?:کو|को|\\bko\\b)\\s*(?:کال|فون|कॉल|काल|फोन|call)\\s*(?:کرو|کر دو|کریں|لگاؤ|ملاؤ|करो|कर दो|करें|लगाओ|मिलाओ|karo|kar do)?\\s*(?:اور|और|aur|and)\\s*(?:ان سے |اسے |उसे |unhe |use )?(?:کہہ دو|کہہ دینا|کہ دو|کہو|بول دو|بتا دو|بتا دینا|कह दो|कह देना|कहो|बोल दो|बता दो|बता देना|keh do|keh dena|bol do|bata do)\\s*(?:کہ |कि |ke |ki )?(.+)$")
+    private var retry: Triple<String, String, Long>? = null
+
+    private fun callWithMessage(name: String, message: String): String {
+        if (TonyAccessService.instance == null) return "سر، پیغام سنانے کے لیے ایکسیسبیلٹی آن کریں، تاکہ معلوم ہو کہ کال اٹھا لی گئی ہے۔"
+        TonyCall.setMessage(message) { text, askRetry ->
+            mainHandler.postDelayed({
+                if (askRetry) retry = Triple(name, message, System.currentTimeMillis() + 60000L)
+                isAwake = true
+                speakSimple(text)
+            }, 1500L)
+        }
+        val err = makeCall(name)
+        if (err != null) { TonyCall.clearMessage(); return err }
+        return "جی سر، کال ملا رہا ہوں۔"
+    }
+
+    private fun callCmd(texts: List<String>): Boolean {
+        retry?.let { (name, message, until) ->
+            if (System.currentTimeMillis() < until) {
+                if (texts.any { t -> listOf("دوبارہ", "दोबारा", "dobara").any { it in t } }) { retry = null; speakSimple(callWithMessage(name, message)); return true }
+                if (texts.any { t -> listOf("پیغام بھیج", "میسج بھیج", "मैसेज भेज", "पैगाम भेज", "message bhej").any { it in t } }) {
+                    retry = null; speakSimple(TonyMessaging.sendSms(this, name, message).substringAfter(": ")); return true
+                }
+            } else retry = null
+        }
+        for (t in texts) {
+            val wake = findWake(t)
+            if (!isAwake && wake == null) continue
+            val line = (if (wake != null) t.removeRange(wake.range) else t).trim()
+            val m = CALL_MSG.find(line) ?: continue
+            isAwake = true
+            speakSimple(callWithMessage(m.groupValues[1].trim(), m.groupValues[2].trim()))
+            return true
+        }
+        return false
+    }
+
     private fun makeCall(target: String): String? {
         if (target.isBlank()) return "کس کو کال کرنی ہے؟ نام بتائیں"
         val isNumber = target.matches(Regex("[+0-9 ()-]{5,}"))
@@ -2227,6 +2347,7 @@ class TonyService : Service(), TextToSpeech.OnInitListener {
         val canCall = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val act = if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
                 try { TonyCall.enableLoudSpeaker(this) } catch (_: Exception) {}
+        TonyCall.expectSpeaker()
         return launch(Intent(act, Uri.parse("tel:" + Uri.encode(number))), "کال نہیں ہو سکی")
     }
 }

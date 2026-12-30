@@ -68,6 +68,148 @@ object TonyOffline {
     @Volatile var localAi: ((String) -> String?)? = null
 
     fun model(c: Context): Model? = synchronized(this) { voskModel ?: File(c.filesDir, MODEL_NAME).takeIf { it.exists() }?.let { Model(it.absolutePath) }.also { voskModel = it } }
+    @Volatile private var armAfterSpeech = false
+    /** called when TTS finishes: free the mic and start the 15 s command window */
+    fun onSpoken() {
+        if (!armAfterSpeech) return
+        armAfterSpeech = false
+        val n = System.currentTimeMillis()
+        muteUntil = n + 250L
+        awakeUntil = n + 15000L
+    }
+    fun hasWake(c: Context, t: String) = wakeRegex(c).containsMatchIn(t.lowercase())
+
+    // ---- wake-word-only interruption while the device voice is talking ----
+    @Volatile var onBarge: (() -> Unit)? = null
+    @Volatile private var spokenHasWake = false
+    private var watcher: SpeechService? = null
+    private var watchGen = 0
+    private var watching = false
+
+    fun watchWake(c: Context, saying: String) {
+        if (hasWake(c, saying)) spokenHasWake = true      // would hear itself
+        if (offline || watching) return                   // offline: the main Vosk listener does it
+        watching = true
+        val gen = ++watchGen
+        Thread {
+            val s = try { model(c)?.let { SpeechService(Recognizer(it, 16000f), 16000f) } } catch (e: Exception) { null }
+            ui.post {
+                if (s == null) return@post
+                if (gen != watchGen) { s.shutdown(); return@post }
+                watcher = s
+                s.startListening(object : RecognitionListener {
+                    fun check(j: String?, key: String) {
+                        val t = try { JSONObject(j ?: return).optString(key) } catch (e: Exception) { return }
+                        if (gen == watchGen && !spokenHasWake && hasWake(c, t)) { stopWatch(); onBarge?.invoke() }
+                    }
+                    override fun onPartialResult(h: String?) { check(h, "partial") }
+                    override fun onResult(h: String?) { check(h, "text") }
+                    override fun onFinalResult(h: String?) { }
+                    override fun onError(e: Exception?) { }
+                    override fun onTimeout() { }
+                })
+            }
+        }.start()
+    }
+
+    fun stopWatch() {
+        watchGen++
+        watching = false
+        spokenHasWake = false
+        val s = watcher ?: return
+        watcher = null
+        try { s.stop(); s.shutdown() } catch (e: Exception) { }
+    }
+
+    /** after an interruption: open the mic and wait for the next command */
+    fun afterBarge() {
+        armAfterSpeech = false
+        muteUntil = 0L
+        awakeUntil = System.currentTimeMillis() + 15000L
+    }
+
+    // ---- find my phone ----
+    private val FIND = Regex("(فون|موبائل|फोन|फ़ोन|मोबाइल|phone|mobile).{0,14}(کہاں|کدھر|ڈھونڈ|कहां|कहाँ|किधर|ढूंढ|ढूँढ|kahan|dhund|find)|(ڈھونڈ|ढूंढ|ढूँढ|find).{0,14}(فون|موبائل|फोन|मोबाइल|phone)")
+    private val FOUND = Regex("مل گیا|بند کرو|بند کر دو|मिल गया|बंद करो|बंद कर दो|mil gaya|band karo")
+    private var ring: android.media.Ringtone? = null
+    private var oldAlarmVol = 0
+    private var ringLoop: Runnable? = null
+
+    /** null: not a finder command; "": ringing started (stay quiet); else reply */
+    fun finder(c: Context, t: String): String? {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val s = t.lowercase()
+        if (ring != null && FOUND.containsMatchIn(s)) { stopRing(c); return "جی سر، گھنٹی بند کر دی۔" }
+        if (!FIND.containsMatchIn(s)) return null
+        if (ring != null) return ""
+        return try {
+            val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+            val r = android.media.RingtoneManager.getRingtone(c.applicationContext, uri)!!
+            r.audioAttributes = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()
+            oldAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+            ring = r
+            val end = System.currentTimeMillis() + 120000L      // safety stop after 2 minutes
+            ringLoop = object : Runnable {
+                override fun run() {
+                    if (System.currentTimeMillis() > end) { stopRing(c); return }
+                    if (!r.isPlaying) r.play()
+                    ui.postDelayed(this, 500)
+                }
+            }.also { ui.post(it) }
+            ""
+        } catch (e: Exception) { "الارم گھنٹی نہیں بج سکی۔" }
+    }
+
+    private fun stopRing(c: Context) {
+        ringLoop?.let { ui.removeCallbacks(it) }; ringLoop = null
+        try { ring?.stop() } catch (e: Exception) { }
+        ring = null
+        try { (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_ALARM, oldAlarmVol, 0) } catch (e: Exception) { }
+    }
+
+    // ---- torch with a time limit ----
+    private var torchJob: Runnable? = null
+    private var torchLock: android.os.PowerManager.WakeLock? = null
+
+    private fun torch(c: Context, on: Boolean): Boolean = try {
+        val cm = c.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val id = cm.cameraIdList.first { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+        cm.setTorchMode(id, on); true
+    } catch (e: Exception) { false }
+
+    fun cancelTorchTimer() {
+        torchJob?.let { ui.removeCallbacks(it) }; torchJob = null
+        try { torchLock?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
+        torchLock = null
+    }
+
+    fun torchTimer(c: Context, minutes: Double): String {
+        cancelTorchTimer()
+        if (!torch(c, true)) return "ٹارچ آن نہیں ہو سکی۔"
+        val ms = (minOf(minutes, 180.0) * 60000).toLong()
+        val app = c.applicationContext
+        torchLock = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "tony:torch").apply { acquire(ms + 5000) }
+        torchJob = Runnable { torch(app, false); cancelTorchTimer() }.also { ui.postDelayed(it, ms) }
+        val m = minOf(minutes, 180.0)
+        return "ٹارچ ${if (m == Math.rint(m)) m.toInt().toString() else m.toString()} منٹ کے لیے آن کر دی ہے۔"
+    }
+
+    /** timed torch command; an "off" command only cancels the timer and returns null */
+    fun torchCmd(c: Context, t: String): String? {
+        val w = tokens(t)
+        if (w.none { it in set("ٹارچ टॉर्च टार्च torch فلیش फ्लैश flash") }) return null
+        if (has(t, OFF)) { cancelTorchTimer(); return null }
+        if (w.any { it in set("بعد बाद baad یاد याद") }) return null
+        var min = 0.0
+        for (i in 1 until w.size) {
+            val f = if (w[i] in MINW) 1.0 else if (w[i] in HOURW) 60.0 else continue
+            min += (w[i - 1].toIntOrNull()?.toDouble() ?: NUMS[w[i - 1]] ?: continue) * f
+        }
+        return if (min > 0) torchTimer(c, min) else null
+    }
+
     fun mute(ms: Long) { muteUntil = System.currentTimeMillis() + ms }
 
     fun start(c: Context, sayFn: (String) -> Unit, toolFn: (String, JSONObject) -> String,
@@ -237,15 +379,19 @@ object TonyOffline {
     }
 
     private val voskListener = object : RecognitionListener {
-        override fun onPartialResult(h: String?) { }
+        override fun onPartialResult(h: String?) {
+            // while speaking, only the wake word interrupts
+            if (offline && System.currentTimeMillis() < muteUntil && !spokenHasWake &&
+                hasWake(ctx, try { JSONObject(h ?: return).optString("partial") } catch (e: Exception) { "" })) { muteUntil = 0L; onBarge?.invoke() }
+        }
         override fun onResult(h: String?) { handleVosk(h) }
         override fun onFinalResult(h: String?) { handleVosk(h) }
         override fun onError(e: Exception?) { }
         override fun onTimeout() { }
     }
 
-    private fun wakeRegex(): Regex {
-        val raw = ctx.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
+    private fun wakeRegex(c: Context = ctx): Regex {
+        val raw = c.getSharedPreferences("TonyPrefs", Context.MODE_PRIVATE).getString("wake_name", "")?.trim().orEmpty()
         val baseNames = "tony|toni|tonny|toney|ٹونی|ٹوني|ٹانی|टोनी|टॉनी|टोणी|टूनी|तुनी|तोनी|टौनी|धोनी|टनी"
         val names = if (raw.length >= 2) Regex.escape(raw.lowercase()) + "|" + baseNames else baseNames
         return Regex("(" + names + ")")
@@ -257,16 +403,23 @@ object TonyOffline {
         val t = text.trim().lowercase()
         if (t.length < 2) return
         val now = System.currentTimeMillis()
+        if (hasWake(ctx, t) || now < awakeUntil) finder(ctx, t)?.let { awakeUntil = 0; if (it.isNotEmpty()) speak(it); return }
         if (now < muteUntil) return
         if (TonyMasterUnlock.busy()) { TonyMasterUnlock.handle(ctx, listOf(t))?.let { speak(it) }; return }
         val m = wakeRegex().find(t)
         if (m != null) {
             val rest = (t.substring(0, m.range.first) + " " + t.substring(m.range.last + 1)).trim()
-            if (rest.length < 2) {
-                awakeUntil = now + 10000
-                speak("جی حکم کریں")
+            if (rest.length < 2 || rest in setOf("सर", "جی", "سر", "जी", "sir")) {
+                muteUntil = now + 6000L   // upper limit; onSpoken() ends it earlier
+                awakeUntil = 0L
+                ui.post {
+                    armAfterSpeech = true
+                    try { say("حکم کریں سر") } catch (e: Exception) { }
+                    ui.postDelayed({ onSpoken() }, 6000L)
+                }
             } else handleText(rest, true)
         } else if (now < awakeUntil) {
+            if (Regex("(हुक्म|हुकम|حکم) (करें|करे|کریں)").containsMatchIn(t)) return   // own echo
             awakeUntil = 0
             handleText(t, true)
         }
@@ -567,6 +720,7 @@ object TonyOffline {
     private fun short(r: String): String = if (r.length > 4000) r.take(4000) else r
 
     private fun route(t: String): String? {
+        torchCmd(ctx, t)?.let { return it }
         TonyMasterUnlock.handle(ctx, listOf(t))?.let { return it }
         if (t.contains("call assist") || t.contains("کال اسسٹ") || t.contains("कॉल असिस्ट")) {
             val off = t.contains("بند") || t.contains("آف") || t.contains("band") || t.contains("off") || t.contains("stop") || t.contains("बंद")

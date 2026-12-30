@@ -66,6 +66,7 @@ object TonyMasterUnlock {
     private const val ASK_CODE = "سر، اپنا محفوظ کوڈ بتائیں۔"
     private var step = 0   // 0 idle, 1 first line, 2 repeat, 3 verify
     private var first = ""
+    private var misses = 0
     private var until = 0L
 
     fun isTrigger(t: String) = t.lowercase().let { SETUP.containsMatchIn(it) || UNLOCK.containsMatchIn(it) }
@@ -99,18 +100,31 @@ object TonyMasterUnlock {
         return 1.0 - prev[b.length].toDouble() / maxOf(1, a.length, b.length)
     }
 
-    fun matches(said: String, saved: String): Boolean {
-        val a = norm(said)
-        val b = norm(saved)
-        if (b.length < 6) return false
+    private val FILLER = setOf("ٹونی", "سر", "میں", "tony", "sir", "टोनी", "सर", "में", "मैं")
+
+    /** normalised line without punctuation, diacritics or leading filler words */
+    fun clean(s: String) = norm(s).split(" ").filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
+
+    private fun sameWord(a: String, b: String): Boolean {
         fun hindi(s: String) = s.any { it in '\u0900'..'\u097F' }
-        if (hindi(a) == hindi(b)) {
-            val x = a.replace(" ", "")
-            val y = b.replace(" ", "")
-            return x.contains(y) || similar(x, y) >= 0.8
+        if (hindi(a) == hindi(b)) return similar(a, b) >= 0.75
+        val x = skeleton(a)
+        val y = skeleton(b)
+        return x == y || (y.length >= 3 && similar(x, y) >= 0.75)
+    }
+
+    /** true when at least 60 % of the words agree */
+    fun matches(said: String, saved: String): Boolean {
+        val a = clean(said).split(" ").toMutableList()
+        val b = clean(saved).split(" ")
+        if (b.joinToString(" ").length < 6) return false
+        val total = maxOf(a.size, b.size)
+        var hit = 0
+        for (w in b) {
+            val i = a.indexOfFirst { sameWord(it, w) }
+            if (i >= 0) { hit++; a.removeAt(i) }
         }
-        val k = skeleton(b)
-        return k.length >= 4 && similar(skeleton(a), k) >= 0.8
+        return hit.toDouble() / total >= 0.6
     }
 
     private fun next(s: Int, reply: String): String { step = s; until = System.currentTimeMillis() + 30000; return reply }
@@ -139,12 +153,14 @@ object TonyMasterUnlock {
         if (texts.any { isTrigger(it) }) return if (step == 3) ASK_CODE else if (step == 2) "ایک بار دوبارہ دہرائیں۔" else ASK_NEW
         when (step) {
             1 -> {
-                if (norm(t).length < 6) return next(1, "تھوڑی لمبی لائن بتائیں۔")
-                first = norm(t)
+                if (clean(t).length < 6) return next(1, "تھوڑی لمبی لائن بتائیں۔")
+                first = clean(t)
+                misses = 0
                 return next(2, "ایک بار دوبارہ دہرائیں۔")
             }
             2 -> {
-                if (texts.none { matches(it, first) }) return next(1, "دونوں بار جملہ الگ تھا، دوبارہ بتائیں۔")
+                // second difference in a row: keep the first line instead of looping
+                if (texts.none { matches(it, first) } && ++misses < 2) return next(2, "ایک بار دوبارہ دہرائیں۔")
                 sp.edit().putString("phrase", first).apply()
                 step = 0
                 return "سر، آپ کا لاک محفوظ ہو گیا ہے۔" + if (sp.getString("pin", "").isNullOrEmpty()) " تالا کھولنے کے لیے مینو میں پن بھی محفوظ کریں۔" else ""

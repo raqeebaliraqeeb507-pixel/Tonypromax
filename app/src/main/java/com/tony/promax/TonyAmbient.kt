@@ -191,7 +191,13 @@ object TonyReminder {
         val text = task.trim().ifEmpty { "اپنا کام" }.replace("\n", " ")
         p(c).edit().putString(id.toString(), "$at|$text").apply()
         schedule(c, id, at)
-        return "جی سر، میں آپ کو بتا دوں گا۔"
+        val ok = "جی سر، میں آپ کو بتا دوں گا۔"
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) return ok
+        try {
+            c.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { }
+        return "$ok ٹھیک وقت کے لیے الارم کی اجازت آن کر دیں، میں وہ صفحہ کھول رہا ہوں۔"
     }
 
     fun rearm(c: Context) {
@@ -207,31 +213,37 @@ object TonyReminder {
             val am = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = PendingIntent.getBroadcast(app, id, Intent(app, TonyReminderReceiver::class.java).setAction("com.tony.promax.REMIND").putExtra("id", id),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            try {
+                val show = PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName) ?: Intent(), PendingIntent.FLAG_IMMUTABLE)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pi)
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
         } catch (e: Exception) { }
     }
 
     fun fire(c: Context, id: Int, done: () -> Unit) {
+        try { (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tony:remind").acquire(30000) } catch (e: Exception) { }
         val task = p(c).getString(id.toString(), null)?.substringAfter("|") ?: return done()
         if ((c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode != AudioManager.MODE_NORMAL) {
             schedule(c, id, System.currentTimeMillis() + 120000); return done()   // busy in a call: retry
         }
         p(c).edit().remove(id.toString()).apply()
         try {
-            (c.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tony:remind").acquire(30000)
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel("tony_reminder", "Tony Reminders", NotificationManager.IMPORTANCE_HIGH))
             nm.notify(id, android.app.Notification.Builder(c, "tony_reminder").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("یاد دہانی").setContentText(task).setAutoCancel(true).build())
         } catch (e: Exception) { }
-        if (try { onFire?.invoke(task) == true } catch (e: Exception) { false }) done() else speak(c, task, done)
+        if (try { onFire?.invoke(task) == true } catch (e: Exception) { false }) done() else speak(c, task, done = done)
     }
 
     /** offline device voice */
-    fun speak(c: Context, task: String, done: () -> Unit) {
+    fun speak(c: Context, task: String, online: Boolean = false, done: () -> Unit) {
         val hindi = task.any { it in '\u0900'..'\u097F' }
-        val msg = if (hindi) "सर, आपने $task करना था, अभी कर लें।" else "سر، آپ نے $task کرنا تھا، ابھی کر لیں۔"
+        val msg = if (online) { if (hindi) "सर, आपने $task करना था अभी।" else "سر، آپ نے $task کرنا تھا ابھی۔" }
+            else if (hindi) "सर, आपने $task करना था, अभी कर लें।" else "سر، آپ نے $task کرنا تھا، ابھی کر لیں۔"
         var t: TextToSpeech? = null
         var ended = false
         val end = { if (!ended) { ended = true; try { t?.shutdown() } catch (e: Exception) { }; done() } }

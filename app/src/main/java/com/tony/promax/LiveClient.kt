@@ -60,6 +60,10 @@ class LiveClient(
     @Volatile private var curL: Lst? = null
     @Volatile private var alive = true
     @Volatile private var ready = false
+    @Volatile private var hushed = false
+    @Volatile private var generating = false
+    /** drop the rest of the current spoken reply */
+    fun hush() { if (generating) hushed = true; flushReq = true; q.clear() }
     @Volatile private var playing = false
     @Volatile private var flushReq = false
     @Volatile private var muteUntil = 0L
@@ -221,7 +225,7 @@ class LiveClient(
         if (parts != null) {
             for (i in 0 until parts.length()) {
                 val d = parts.optJSONObject(i)?.optJSONObject("inlineData")?.optString("data", "") ?: ""
-                if (d.isNotEmpty()) q.offer(Base64.decode(d, Base64.DEFAULT))
+                if (d.isNotEmpty()) { generating = true; if (!hushed) q.offer(Base64.decode(d, Base64.DEFAULT)) }
             }
         }
         val ut = sc.optJSONObject("inputTranscription")?.optString("text", "") ?: ""
@@ -229,6 +233,7 @@ class LiveClient(
         val mt = sc.optJSONObject("outputTranscription")?.optString("text", "") ?: ""
         if (mt.isNotBlank()) ui.post { cb.onModelText(mt) }
         if (sc.optBoolean("turnComplete")) {
+            generating = false; hushed = false
             q.offer(END)
             ui.post { cb.onTurnComplete() }
         }
@@ -249,7 +254,7 @@ class LiveClient(
             .put("generationConfig", gen)
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText))))
             .put("tools", tools)
-            .put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", vad))
+            .put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", vad).put("activityHandling", "NO_INTERRUPTION"))
             .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject())
         return JSONObject().put("setup", setup).toString()
